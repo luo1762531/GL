@@ -22,13 +22,13 @@ const uniqueGroups=groups=>{const seen=new Set();return groups.filter(g=>{if(!g|
 async function http(url,options){
  options=options||{}; const headers=Object.assign({},options.headers||{}), timeout=Math.max(1000,Math.min(60000,Number(options.timeout)||12000)), method=txt(options.method||'GET').toUpperCase();
  if(typeof globalThis.req==='function'){
-  const r=await globalThis.req(url,{method,headers,body:options.body,timeout});
+  const r=await globalThis.req(url,{method,headers,body:options.body,timeout,redirect:options.redirect||'follow'});
   const b=typeof r==='string'?r:(r&&(r.content!=null?r.content:r.body!=null?r.body:r.responseText!=null?r.responseText:r.data));
   const st=r&&typeof r==='object'?(r.statusCode??r.status_code??r.status??200):200;
   return {status:Number(st),headers:r&&r.headers||{},text:typeof b==='string'?b:JSON.stringify(b==null?'':b),json:()=>parseJson(b)};
  }
  if(typeof globalThis.request==='function'){
-  const r=await globalThis.request(url,{method,headers,body:options.body,timeout});
+  const r=await globalThis.request(url,{method,headers,body:options.body,timeout,redirect:options.redirect||'follow'});
   const b=typeof r==='string'?r:(r&&(r.content!=null?r.content:r.body!=null?r.body:r.responseText!=null?r.responseText:r.data));
   const st=r&&typeof r==='object'?(r.statusCode??r.status_code??r.status??200):200;
   return {status:Number(st),text:typeof b==='string'?b:JSON.stringify(b==null?'':b),json:()=>parseJson(b)};
@@ -166,7 +166,7 @@ async function panSharePlay(share){
 
 const YD_BASE='https://share-kd-njs.yun.139.com/yun-share';
 const YD_KEY=new TextEncoder().encode('PVGDwmcvfs1uV3d1');
-const YD_HEADERS={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0','Accept':'application/json, text/plain, */*','Content-Type':'text/plain;charset=UTF-8','X-Deviceinfo':'||9|12.27.0|firefox|140.0|12b780037221ab547c682223327dc9cd||linux unknow|1920X526|zh-CN|||','hcy-cool-flag':'1','CMS-DEVICE':'default','x-m4c-caller':'PC','X-Yun-Api-Version':'v1','Origin':'https://yun.139.com','Referer':'https://yun.139.com/'};
+const YD_HEADERS={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0','Accept':'application/json, text/plain, */*','Content-Type':'application/json;charset=UTF-8','X-Deviceinfo':'||9|12.27.0|firefox|140.0|12b780037221ab547c682223327dc9cd||linux unknow|1920X526|zh-CN|||','hcy-cool-flag':'1','CMS-DEVICE':'default','x-m4c-caller':'PC','X-Yun-Api-Version':'v1','Origin':'https://yun.139.com','Referer':'https://yun.139.com/'};
 function yidongShare(raw){const m=txt(raw).match(/yun\.139\.com\/shareweb\/#?\/?w?\/?i\/([A-Za-z0-9]+)/i);return m?{kind:'139',id:m[1],pwd:(txt(raw).match(/[?&]pwd=([A-Za-z0-9]+)/i)||[])[1]||''}:null;}
 function b64bytes(bytes){let bin='';for(let i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);return btoa(bin);}
 function unb64bytes(v){const bin=atob(v),out=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);return out;}

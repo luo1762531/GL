@@ -133,7 +133,7 @@ function normalizePanGroup(g,fallback){
  const name=txt(g.name||g.label||g.source||g.site_name||g.site||fallback||'网盘线路');
  const source=Array.isArray(g.episodes)?g.episodes:Array.isArray(g.eps)?g.eps:(g.episodes||g.eps||g.url||g.play_url||g.playUrl||g.link||g.value||'');
  let eps=episodePairs(source);
- if(!eps.length){const direct=txt(g.share_url||g.source_link||g.vod_id||g.id||g.url||g.link);if(/^https?:\/\//i.test(direct))eps=[(txt(g.vod_name||g.title||g.name)||'播放')+'$'+direct];}
+ if(!eps.length){const direct=txt(g.share_url||g.source_link||g.vod_id||g.id||g.url||g.link).replace(/^pan:/i,'');if(/^https?:\/\//i.test(direct))eps=[(txt(g.vod_name||g.title||g.name)||'播放')+'$'+direct];}
  eps=eps.map(pair=>{const at=pair.indexOf('$');if(at<0)return '';const label=pair.slice(0,at).trim()||'播放',url=pair.slice(at+1).trim();return url?label+'$'+(url.startsWith(PREFIX)?url:PREFIX+url):'';}).filter(x=>x.includes('$')&&!x.endsWith('$'));
  if(!eps.length)return [];
  const sourceName=txt(g.site_name||g.site||g.source_name||g.provider||'');
@@ -147,9 +147,9 @@ function panSearchRows(extra){
  return [];
 }
 async function searchPanGroups(name,limit,budget){
- const title=txt(name).trim();if(title.length<2||typeof globalThis.GL_PAN_SEARCH!=='function')return [];
+ const title=txt(name).trim(),searchFn=typeof globalThis.GL_PAN_SEARCH==='function'?globalThis.GL_PAN_SEARCH:(typeof globalThis.GL_PAN_SEARCH_LIST==='function'?globalThis.GL_PAN_SEARCH_LIST:null);if(title.length<2||!searchFn)return [];
  const key='pan|'+normalizePanTitle(title),hit=panSearchCache.get(key);if(hit&&Date.now()-hit.at<(hit.ttl||900000))return hit.groups.slice();
- let rows=[];try{rows=panSearchRows(await globalThis.GL_PAN_SEARCH(title,{limit:Math.max(4,limit*4),budget,detail:true}));}catch(_){}
+ let rows=[];try{rows=panSearchRows(await searchFn(title,{limit:Math.max(4,limit*4),budget,detail:true,page:1}));}catch(_){}
  const candidates=rows.map((row,index)=>({row,index,score:panNameScore(title,row&&(row.vod_name||row.name||row.title||row.file_name||row.keyword||''))}))
  .filter(x=>x.score>=0.62||!txt(x.row&&(x.row.vod_name||x.row.name||x.row.title||x.row.file_name)))
  .sort((a,b)=>{const an=txt(a.row&&(a.row.site_id||a.row.site_name||a.row.site||a.row.source||'')),bn=txt(b.row&&(b.row.site_id||b.row.site_name||b.row.site||b.row.source||''));const ap=PAN_FAST_FIRST.indexOf(an),bp=PAN_FAST_FIRST.indexOf(bn);return (ap<0?99:ap)-(bp<0?99:bp)||b.score-a.score||a.index-b.index;}).slice(0,Math.max(4,limit*3));

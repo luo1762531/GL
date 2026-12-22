@@ -13,9 +13,9 @@ let classCache={at:0,value:[]}, playCache=new Map(), detailCache=new Map();
 const enc=v=>encodeURIComponent(String(v==null?'':v));
 const txt=v=>String(v==null?'':v).trim();
 const parseJson=v=>{try{return typeof v==='string'?JSON.parse(v):v}catch(_){return null}};
-const unwrap=o=>{let x=o;for(let i=0;i<4&&x&&typeof x==='object'&&!Array.isArray(x);i++){if(x.data&&typeof x.data==='object')x=x.data;else if(x.result&&typeof x.result==='object')x=x.result;else if(x.response&&typeof x.response==='object')x=x.response;else break;}return x;};
-const getList=o=>{const roots=[o,unwrap(o),o&&o.data,o&&o.result,o&&o.response];for(const x of roots){if(Array.isArray(x))return x;if(x&&typeof x==='object'){for(const k of ['list','vod_list','videos','items','rows'])if(Array.isArray(x[k]))return x[k];}}return [];};
-const pageMeta=(d,page,limit,fallback)=>{const roots=[d,unwrap(d),d&&d.data,d&&d.pagination,d&&d.page];let x={};for(const r of roots)if(r&&typeof r==='object'&&!Array.isArray(r))x=Object.assign(x,r);const total=parseInt(x.total||x.total_count||x.count,10)||0,pages=parseInt(x.pagecount||x.page_count||x.last_page||x.total_pages,10)||0;return {page,pagecount:pages||(total?Math.max(1,Math.ceil(total/limit)):(fallback||1)),limit:parseInt(x.limit||x.page_size||x.per_page,10)||limit,total};};
+const unwrap=o=>{let x=o;for(let i=0;i<8&&x&&typeof x==='object'&&!Array.isArray(x);i++){if(x.data&&typeof x.data==='object')x=x.data;else if(x.result&&typeof x.result==='object')x=x.result;else if(x.response&&typeof x.response==='object')x=x.response;else break;}return x;};
+const getList=o=>{const roots=[o,unwrap(o),o&&o.data,o&&o.result,o&&o.response,o&&o.data&&o.data.data,o&&o.result&&o.result.data];for(const x of roots){if(Array.isArray(x))return x;if(x&&typeof x==='object'){for(const k of ['list','vod_list','videos','items','rows','data_list','vodList','result_list'])if(Array.isArray(x[k]))return x[k];}}return [];};
+const pageMeta=(d,page,limit,fallback)=>{const roots=[d,unwrap(d),d&&d.data,d&&d.pagination,d&&d.page,d&&d.data&&d.data.pagination,d&&d.data&&d.data.page_info,d&&d.data&&d.data.page];let x={};for(const r of roots)if(r&&typeof r==='object'&&!Array.isArray(r))x=Object.assign(x,r);const total=parseInt(x.total||x.total_count||x.count||x.totalHits,10)||0,pages=parseInt(x.pagecount||x.page_count||x.last_page||x.total_pages||x.totalPages||x.totalPage,10)||0;return {page:parseInt(x.page||x.current_page,10)||page,pagecount:pages||(total?Math.max(1,Math.ceil(total/limit)):(fallback||1)),limit:parseInt(x.limit||x.page_size||x.per_page||x.pageSize,10)||limit,total};};
 const uniqueEpisodes=eps=>{const seen=new Set();return eps.filter(e=>{const k=txt(e).toLowerCase();if(!k||seen.has(k))return false;seen.add(k);return true})};
 const uniqueGroups=groups=>{const seen=new Set();return groups.filter(g=>{if(!g||!Array.isArray(g.episodes))return false;g.episodes=uniqueEpisodes(g.episodes);const k=txt(g.name).toLowerCase()+'|'+g.episodes.join('|');if(!g.episodes.length||seen.has(k))return false;seen.add(k);return true})};
 async function http(url,options){
@@ -57,13 +57,13 @@ async function classes(){
  }
  classCache={at:Date.now(),value:out.length?out:[{type_id:'k4_1',type_name:'最新电影'}]};return classCache.value;
 }
-function vodItem(it){const id=txt(it.vod_id||it.id||it.video_id);return Object.assign({},it,{vod_id:id.startsWith(PREFIX)?id:PREFIX+id,vod_name:txt(it.vod_name||it.name||it.title),vod_pic:txt(it.vod_pic||it.pic||it.cover),vod_remarks:txt(it.vod_remarks||it.remarks||it.year||it.state)})}
+function vodItem(it){const id=txt(it.vod_id||it.vodId||it.id||it.video_id||it.videoId);return Object.assign({},it,{vod_id:id.startsWith(PREFIX)?id:PREFIX+id,vod_name:txt(it.vod_name||it.vodName||it.name||it.title),vod_pic:txt(it.vod_pic||it.vodPic||it.pic||it.cover||it.poster),vod_remarks:txt(it.vod_remarks||it.vodRemarks||it.remarks||it.year||it.state)})}
 const pageNumber=v=>{const n=parseInt(v,10);return Number.isFinite(n)&&n>0?n:1};
 function is4k(url){try{const h=new URL(url).hostname.toLowerCase();return /^(?:ym4kjx|hd4kjx|sd4kjx|mm4kjx|mv4kjx|vk4kjx)\.lyyyt(?:v|w)\.cn$/.test(h)||/(?:^|\.)(?:cmecloud\.cn|pan\.wo\.cn|telecomjs\.com|189\.cn|yuntong\.pan|wo\.cn)$/.test(h)}catch(_){return false}}
 function b64(s){if(typeof atob==='function')return Uint8Array.from(atob(s),c=>c.charCodeAt(0));if(typeof Buffer!=='undefined')return new Uint8Array(Buffer.from(s,'base64'));throw Error('Base64 unsupported')}
 async function decodeResolve(body){
  let s=txt(body);if(!s)return '';
- if(s[0]==='{'){const o=parseJson(s);s=txt(o&&(o.url||o.playUrl))}
+ if(s[0]==='{'){const o=parseJson(s);s=txt(o&&(o.url||o.playUrl||o.play_url||o.data&&(o.data.url||o.data.playUrl||o.data.play_url)||o.result&&(o.result.url||o.result.playUrl||o.result.play_url)))}
  if(!/^https?:\/\//i.test(s))return '';
  const pre='https://baidu.con/';if(!s.startsWith(pre))return s;
  const rest=s.slice(pre.length);if(rest.length<=16||!globalThis.crypto||!crypto.subtle)return '';
@@ -87,10 +87,10 @@ async function meta(vid){
  const d=await api('video_detail',{id:txt(vid)}),root=unwrap(d),item=d&&(root.vod||root.video||root.detail||root);
  if(!item||typeof item!=='object')return {vod:null,groups:[]};
  const vod=Object.assign({},item);delete vod.vod_url_with_player;let sources=[];
- if(Array.isArray(item.vod_url_with_player))sources=item.vod_url_with_player.filter(p=>p&&(p.url||p.play_url||p.value)).map(p=>[txt(p.name||p.code||p.from),String(p.url||p.play_url||p.value)]);
- if(!sources.length){const fs=txt(vod.vod_play_from).split('$$$'),gs=txt(vod.vod_play_url).split('$$$');sources=gs.map((g,i)=>[fs[i]||('线路'+(i+1)),g])}
+ if(Array.isArray(item.vod_url_with_player))sources=item.vod_url_with_player.filter(p=>p&&(p.url||p.play_url||p.playUrl||p.value)).map(p=>[txt(p.name||p.code||p.from||p.flag),String(p.url||p.play_url||p.playUrl||p.value)]);else if(item.vod_url_with_player&&typeof item.vod_url_with_player==='object')sources=Object.entries(item.vod_url_with_player).map(([k,v])=>[k,typeof v==='string'?v:(v&&(v.url||v.play_url||v.playUrl||v.value)||'')]);
+ if(!sources.length){const fs=txt(vod.vod_play_from||vod.play_from||vod.from).split('$$$'),raw=vod.vod_play_url||vod.play_url||vod.urls||'',gs=Array.isArray(raw)?raw.map(x=>typeof x==='string'?x:txt(x&&(x.url||x.play_url||x.value))):txt(raw).split('$$$');sources=gs.map((g,i)=>[fs[i]||('线路'+(i+1)),g])}
  const groups=[];
- for(const [label,group] of sources){const pairs=txt(group).split(/[#\r\n]+/).map(txt).filter(p=>p.includes('$')),eps=[];
+ for(const [label,group] of sources){const pairs=(Array.isArray(group)?group.map(x=>typeof x==='string'?x:txt(x&&(x.name||x.title||'播放')+'$'+(x.url||x.play_url||x.link||'')):txt(group).split(/[#\r\n]+/)).map(txt).filter(p=>p.includes('$')),eps=[];
   for(const p of pairs){const i=p.indexOf('$'),name=p.slice(0,i).trim(),url=p.slice(i+1).trim();if(url&&is4k(url))eps.push(name+'$'+PREFIX+url)}
   if(!eps.length||(pairs.length>1&&eps.length===1))continue;
   let name=label.replace(/[$#]/g,' ').trim()||'高码云';if(!/4k/i.test(name))name='4K·'+name;
@@ -104,7 +104,7 @@ async function detail(id){
  const m=await meta(raw);if(!m.vod)return {list:[]};
  const v=Object.assign({},m.vod);let groups=m.groups.slice();
  if(typeof globalThis.GL_PAN_SEARCH==='function'){
-  try{const extra=await globalThis.GL_PAN_SEARCH(txt(v.vod_name),{limit:3,budget:4500});if(Array.isArray(extra))groups=groups.concat(extra.filter(g=>g&&g.name&&Array.isArray(g.episodes)).map(g=>({name:txt(g.name),episodes:g.episodes.map(txt).filter(e=>e.includes('$')&&!e.endsWith('$none'))})));}catch(_){}
+  try{const extra=await globalThis.GL_PAN_SEARCH(txt(v.vod_name),{limit:3,budget:4500}),rows=Array.isArray(extra)?extra:(extra&&Array.isArray(extra.groups)?extra.groups:(extra&&Array.isArray(extra.list)?extra.list:(extra&&Array.isArray(extra.results)?extra.results:[])));groups=groups.concat(rows.filter(g=>g).map(g=>({name:txt(g.name||g.label||g.source||'网盘线路'),episodes:(Array.isArray(g.episodes)?g.episodes:Array.isArray(g.eps)?g.eps:[]).map(e=>typeof e==='string'?txt(e):txt(e&&e.name||'播放')+'$'+txt(e&&(e.url||e.play_url||e.link))).filter(e=>e.includes('$')&&!e.endsWith('$none'))})));}catch(_){}
  }
  groups=uniqueGroups(groups);
  v.vod_play_from=groups.map(g=>g.name).join('$$$');

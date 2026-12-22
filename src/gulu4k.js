@@ -63,7 +63,7 @@ function is4k(url){try{const h=new URL(url).hostname.toLowerCase();return /^(?:y
 function b64(s){if(typeof atob==='function')return Uint8Array.from(atob(s),c=>c.charCodeAt(0));if(typeof Buffer!=='undefined')return new Uint8Array(Buffer.from(s,'base64'));throw Error('Base64 unsupported')}
 async function decodeResolve(body){
  let s=txt(body);if(!s)return '';
- if(s[0]==='{'){const o=parseJson(s);s=txt(o&&(o.url||o.playUrl))}
+ if(s[0]==='{'){const o=parseJson(s);s=txt(o&&(o.url||o.playUrl||o.play_url||o.result&& (o.result.url||o.result.playUrl)||o.data&&(o.data.url||o.data.playUrl)))}
  if(!/^https?:\/\//i.test(s))return '';
  const pre='https://baidu.con/';if(!s.startsWith(pre))return s;
  const rest=s.slice(pre.length);if(rest.length<=16||!globalThis.crypto||!crypto.subtle)return '';
@@ -90,7 +90,15 @@ async function meta(vid){
  if(Array.isArray(item.vod_url_with_player))sources=item.vod_url_with_player.filter(p=>p&&(p.url||p.play_url||p.value)).map(p=>[txt(p.name||p.code||p.from),String(p.url||p.play_url||p.value)]);
  if(!sources.length){const fs=txt(vod.vod_play_from).split('$$$'),gs=txt(vod.vod_play_url).split('$$$');sources=gs.map((g,i)=>[fs[i]||('线路'+(i+1)),g])}
  const groups=[];
- for(const [label,group] of sources){const pairs=txt(group).split(/[#\r\n]+/).map(txt).filter(p=>p.includes('$')),eps=[];
+ for(const [label,group] of sources){const pairs=(Array.isArray(group)?group:txt(group).split(/[#\r\n]+/)).map(txt).filter(p=>p.includes('
+  for(const p of pairs){const i=p.indexOf('$'),name=p.slice(0,i).trim(),url=p.slice(i+1).trim();if(url&&is4k(url))eps.push(name+'$'+PREFIX+url)}
+  if(!eps.length||(pairs.length>1&&eps.length===1))continue;
+  let name=label.replace(/[$#]/g,' ').trim()||'高码云';if(!/4k/i.test(name))name='4K·'+name;
+  groups.push({name,episodes:uniqueEpisodes(eps)});if(groups.length>=4)break;
+ }
+ return {vod,groups};
+}
+)),eps=[];
   for(const p of pairs){const i=p.indexOf('$'),name=p.slice(0,i).trim(),url=p.slice(i+1).trim();if(url&&is4k(url))eps.push(name+'$'+PREFIX+url)}
   if(!eps.length||(pairs.length>1&&eps.length===1))continue;
   let name=label.replace(/[$#]/g,' ').trim()||'高码云';if(!/4k/i.test(name))name='4K·'+name;

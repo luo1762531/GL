@@ -88,6 +88,7 @@ async function resolve4k(raw){
   for(let n=0;n<2;n++){try{if(n)await new Promise(r=>setTimeout(r,300));const r=await http(url,{headers:API_HEADERS,timeout:25000});if(r.status<200||r.status>=300)continue;const got=await decodeResolve(r.text);if(got)return got}catch(_){}}
  }return '';
 }
+function episodePairs(group){let g=typeof group==='string'?(parseJson(group)||group):group;if(Array.isArray(g))return g.map(x=>typeof x==='string'?x:txt(x&&(x.name||x.title||x.episode||x.file_name||'播放')+'$'+(x.url||x.play_url||x.playUrl||x.fileUrl||x.file_url||x.link||x.value||x.url_with_player||x.urlWithPlayer||''))).map(txt).filter(x=>x.includes('$'));if(g&&typeof g==='object')return Object.entries(g).map(([n,u])=>txt(n)+'$'+txt(typeof u==='string'?u:u&&(u.url||u.play_url||u.playUrl||u.fileUrl||u.file_url||u.link||u.value||u.url_with_player||u.urlWithPlayer||''))).filter(x=>x.includes('$'));return txt(g).split(/[#\\r\\n]+/).map(txt).filter(x=>x.includes('$'));}
 async function meta(vid){
  const d=await api('video_detail',{id:txt(vid)}),root=unwrap(d),item=root&&(asObject(root.vod)||asObject(root.video)||asObject(root.detail)||asObject(root.vod_info)||asObject(root.videoInfo)||asObject(root.item)||asObject(root.info)||root);
  if(!item||typeof item!=='object'||Array.isArray(item))return {vod:null,groups:[]};
@@ -95,7 +96,7 @@ async function meta(vid){
  if(Array.isArray(playerData))sources=playerData.filter(p=>p&&(p.url||p.play_url||p.playUrl||p.fileUrl||p.file_url||p.url_with_player||p.urlWithPlayer||p.value||p.list||p.urls||p.episodes)).map(p=>[txt(p.name||p.code||p.from||p.flag||p.player||p.source_name),p.url||p.play_url||p.playUrl||p.value||p.list||p.urls||p.episodes]);else if(playerData&&typeof playerData==='object')sources=Object.entries(playerData).map(([k,v])=>[k,typeof v==='string'||Array.isArray(v)?v:(v&&(v.url||v.play_url||v.playUrl||v.fileUrl||v.file_url||v.url_with_player||v.urlWithPlayer||v.value||v.list||v.urls||v.episodes)||'')]);
  if(!sources.length){const fs=txt(vod.vod_play_from||vod.play_from||vod.from).split('$$$'),raw=vod.vod_play_url||vod.play_url||vod.urls||'',gs=Array.isArray(raw)?raw.map(x=>typeof x==='string'?x:txt(x&&(x.url||x.play_url||x.value))):txt(raw).split('$$$');sources=gs.map((g,i)=>[fs[i]||('线路'+(i+1)),g])}
  const groups=[];
- for(const [label,group] of sources){const pairs=(Array.isArray(group)?group.map(x=>typeof x==='string'?x:txt(x&&(x.name||x.title||x.episode||x.file_name||'播放')+'$'+(x.url||x.play_url||x.playUrl||x.link||x.value||x.url_with_player||''))):(group&&typeof group==='object'?Object.entries(group).map(([n,u])=>txt(n)+'$'+txt(typeof u==='string'?u:u&&(u.url||u.play_url||u.playUrl||u.link||u.value||u.url_with_player||''))):txt(group).split(/[#\r\n]+/))).map(txt).filter(p=>p.includes('$')),eps=[];
+ for(const [label,group] of sources){const pairs=episodePairs(group),eps=[];
   for(const p of pairs){const i=p.indexOf('$'),name=p.slice(0,i).trim(),url=p.slice(i+1).trim();if(url&&is4k(url))eps.push(name+'$'+PREFIX+url)}
   if(!eps.length||(pairs.length>1&&eps.length===1))continue;
   let name=label.replace(/[$#]/g,' ').trim()||'高码云';if(!/4k/i.test(name))name='4K·'+name;

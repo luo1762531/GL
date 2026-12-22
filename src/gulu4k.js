@@ -119,14 +119,60 @@ async function detail(id){
  detailCache.set(raw,{at:Date.now(),ttl:groups.length?300000:20000,vod:v});if(detailCache.size>80)detailCache.delete(detailCache.keys().next().value);
  return {list:[v]};
 }
+
+const PAN_UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
+const PAN_VIDEO=/\.(?:mp4|mkv|avi|mov|m4v|ts|m3u8|mpd|flv|wmv)(?:$|[?#])/i;
+function panShare(raw){
+ let m=txt(raw).match(/^https?:\/\/drive\.uc\.cn\/s\/([A-Za-z0-9]+)(?:\?.*?(?:pwd|passcode)=([\w-]+))?/i);
+ if(m)return {kind:'uc',id:m[1],pwd:m[2]||''};
+ m=txt(raw).match(/^https?:\/\/pan\.quark\.cn\/s\/([A-Za-z0-9]+)(?:\?.*?(?:pwd|passcode)=([\w-]+))?/i);
+ if(m)return {kind:'quark',id:m[1],pwd:m[2]||''};
+ return null;
+}
+async function panJson(url,body,headers){
+ const r=await http(url,{method:body?'POST':'GET',headers:Object.assign({'User-Agent':PAN_UA,'Accept':'application/json','Content-Type':'application/json; charset=utf-8'},headers||{}),body:body?JSON.stringify(body):undefined,timeout:18000});
+ if(r.status<200||r.status>=300)throw new Error('HTTP '+r.status);
+ const d=asObject(r.json());if(!d)throw new Error('网盘返回非JSON');
+ const root=asObject(d.data)||{},code=d.code??d.status??d.errno??root.code;
+ if(code!=null&&!['0','1','200','0000','success'].includes(String(code).toLowerCase()))throw new Error(txt(d.message||d.msg||d.error||root.message||'网盘接口拒绝请求'));
+ return d;
+}
+async function panSharePlay(share){
+ const base=share.kind==='uc'?'https://pc-api.uc.cn/1/clouddrive':'https://drive-pc.quark.cn/1/clouddrive';
+ const origin=share.kind==='uc'?'https://drive.uc.cn':'https://pan.quark.cn',headers={Referer:origin,Origin:origin};
+ const token=await panJson(base+'/share/sharepage/token?__t='+Date.now(),{pwd_id:share.id,passcode:share.pwd},headers);
+ const stoken=txt((asObject(token.data)||{}).stoken);
+ if(!stoken)throw new Error('分享口令错误、分享失效或未返回 stoken');
+ const found=[];
+ async function walk(parent,depth){
+  if(depth>8||found.length>=30)return;
+  const url=base+'/share/sharepage/detail?'+(share.kind==='uc'?'pr=UCBrowser&fr=pc':'pr=ucpro&fr=pc')+'&pwd_id='+enc(share.id)+'&stoken='+enc(stoken)+'&pdir_fid='+enc(parent)+'&force=0&_page=1&_size=50&_sort=file_type%3Aasc%2Cfile_name%3Aasc';
+  const page=await panJson(url,null,headers),items=(asObject(page.data)||{}).list;
+  if(!Array.isArray(items))return;
+  for(const it of items){
+   if(it&&it.dir){await walk(txt(it.fid||'0'),depth+1);if(found.length>=30)return;}
+   else if(it&&it.file&&(it.category===1||it.category===2||PAN_VIDEO.test(txt(it.file_name))))found.push(it);
+  }
+ }
+ await walk('0',0);
+ if(!found.length)throw new Error('分享目录中没有识别到视频文件');
+ const f=found.find(x=>/\.(?:mp4|mkv|m4v|mov|ts)$/i.test(txt(x.file_name)))||found[0];
+ const dl=await panJson(base+'/file/download?pr='+(share.kind==='uc'?'UCBrowser':'pc')+'&fr=wechat',{fids:[f.fid],fids_token:[f.share_fid_token],pwd_id:share.id,stoken,speedup_session:''},headers);
+ const arr=Array.isArray(dl.data)?dl.data:[],url=txt(arr[0]&&arr[0].download_url);
+ if(!/^https?:\/\//i.test(url))throw new Error('未返回可播放直链（可能需登录或分享权限不足）');
+ const h={'User-Agent':PAN_UA,'Accept-Encoding':'identity',Referer:share.kind==='uc'?url+'\\\\':origin};
+ return {parse:0,url,header:h};
+}
 async function play(id){
  let raw=txt(id);if(raw.startsWith(PREFIX))raw=raw.slice(PREFIX.length);
- if(!/^https?:\/\//i.test(raw))return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS)};
- const hit=playCache.get(raw);if(hit&&Date.now()-hit.at<300000)return {parse:0,url:hit.url,header:Object.assign({},PLAY_HEADERS)};
+ if(!/^https?:\/\//i.test(raw))return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'播放地址为空或格式不正确'};
+ const hit=playCache.get(raw);if(hit&&Date.now()-hit.at<300000)return {parse:0,url:hit.url,header:Object.assign({},hit.header||PLAY_HEADERS)};
+ const share=panShare(raw);
+ if(share){try{const result=await panSharePlay(share);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return result}catch(e){return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:(share.kind==='uc'?'UC':'夸克')+'解析失败：'+txt(e&&e.message||e)}}}
  const host=hostOf(raw);
  let url=/(?:^|\.)(?:cmecloud\.cn|pan\.wo\.cn|telecomjs\.com|189\.cn|yuntong\.pan|wo\.cn)$/i.test(host)?raw:await resolve4k(raw);
- if(url){playCache.set(raw,{at:Date.now(),url});if(playCache.size>200)playCache.delete(playCache.keys().next().value)}
- return {parse:0,url:url||'',header:Object.assign({},PLAY_HEADERS)};
+ if(url){playCache.set(raw,{at:Date.now(),url,header:Object.assign({},PLAY_HEADERS)});if(playCache.size>200)playCache.delete(playCache.keys().next().value)}
+ return {parse:0,url:url||'',header:Object.assign({},PLAY_HEADERS),msg:url?'':'4K解析线路均未返回播放地址'};
 }
 async function homeContent(){return {class:await classes(),filters:{}}}
 async function homeVideoContent(){const cs=await classes();if(!cs.length)return {list:[],page:1,pagecount:1,limit:30,total:0};const tid=txt(cs[0].type_id).replace(/^k4_/,'')||'1',d=await api('video',{tid,pg:'1',limit:'30'});return Object.assign({list:validVodItems(d)},pageMeta(d,1,30,1))}

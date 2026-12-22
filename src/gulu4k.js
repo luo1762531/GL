@@ -10,6 +10,16 @@ const PREFIX='k4:', DROP_WORDS=['无损音乐','音乐','专辑','MV'];
 const API_HEADERS={'User-Agent':'okhttp/4.12.0','Accept-Encoding':'identity'};
 const PLAY_HEADERS={'User-Agent':'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36','Accept':'*/*'};
 let classCache={at:0,value:[]}, playCache=new Map(), detailCache=new Map(), panSearchCache=new Map(), panSearchState={endpoint:'',status:'idle',count:0,error:'',unsupported:{}};
+let lastPlayState={provider:'',status:'idle',error:'',at:0};
+function playFailure(provider,error){
+ const message=txt(error&&error.message||error||'未知错误');
+ lastPlayState={provider,status:'failed',error:message.slice(0,500),at:Date.now()};
+ return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:provider+'解析失败：'+message};
+}
+function playSuccess(provider,result){
+ lastPlayState={provider,status:'ok',error:'',at:Date.now()};
+ return result;
+}
 const enc=v=>encodeURIComponent(String(v==null?'':v));
 const txt=v=>String(v==null?'':v).trim();
 const parseJson=v=>{try{if(typeof v!=='string')return v;const t=v.replace(/^\uFEFF/,'').trim().replace(/^\s*\)\]\}',?\s*/,'');return JSON.parse(t)}catch(_){return null}};
@@ -460,16 +470,16 @@ async function lzPlay(share,file){
 async function play(id){
  let raw=txt(id);if(raw.startsWith(PREFIX))raw=raw.slice(PREFIX.length);
  if(!/^https?:\/\//i.test(raw))return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'播放地址为空或格式不正确'};
- const hit=playCache.get(raw);if(hit&&Date.now()-hit.at<300000)return {parse:0,url:hit.url,header:Object.assign({},hit.header||PLAY_HEADERS)};
- const lz=lanzouShare(raw);if(lz){try{const file=await lzList(lz),result=await lzPlay(lz,file);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return result}catch(e){return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'蓝奏云解析失败：'+txt(e&&e.message||e)}}}
- const fj=feijiShare(raw);if(fj){try{const files=await fjList(fj),file=files.find(x=>/\.(?:mp4|mkv|m4v|mov|ts|m3u8)$/i.test(x.name))||files[0],result=await fjPlay(fj,file);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return result}catch(e){return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'小飞机解析失败：'+txt(e&&e.message||e)}}}
- const yd=yidongShare(raw);if(yd){try{const result=await ydPlay(yd);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return result}catch(e){return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'移动云盘解析失败：'+txt(e&&e.message||e)}}}
+ const hit=playCache.get(raw);if(hit&&Date.now()-hit.at<300000){lastPlayState={provider:'cache',status:'ok',error:'',at:Date.now()};return {parse:0,url:hit.url,header:Object.assign({},hit.header||PLAY_HEADERS)}}lastPlayState={provider:'',status:'requesting',error:'',at:Date.now()};
+ const lz=lanzouShare(raw);if(lz){try{const file=await lzList(lz),result=await lzPlay(lz,file);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return playSuccess('蓝奏云',result)}catch(e){return playFailure('蓝奏云',e)}}
+ const fj=feijiShare(raw);if(fj){try{const files=await fjList(fj),file=files.find(x=>/\.(?:mp4|mkv|m4v|mov|ts|m3u8)$/i.test(x.name))||files[0],result=await fjPlay(fj,file);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return playSuccess('小飞机',result)}catch(e){return playFailure('小飞机',e)}}
+ const yd=yidongShare(raw);if(yd){try{const result=await ydPlay(yd);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return playSuccess('139移动云盘',result)}catch(e){return playFailure('139移动云盘',e)}}
  const share=panShare(raw);
- if(share){try{const result=await panSharePlay(share);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return result}catch(e){return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:(share.kind==='uc'?'UC':'夸克')+'解析失败：'+txt(e&&e.message||e)}}}
+ if(share){try{const result=await panSharePlay(share);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return playSuccess(share.kind==='uc'?'UC':'夸克',result)}catch(e){return playFailure(share.kind==='uc'?'UC':'夸克',e)}}
  const host=hostOf(raw);
  let url=/(?:^|\.)(?:cmecloud\.cn|pan\.wo\.cn|telecomjs\.com|189\.cn|yuntong\.pan|wo\.cn)$/i.test(host)?raw:await resolve4k(raw);
  if(url){playCache.set(raw,{at:Date.now(),url,header:Object.assign({},PLAY_HEADERS)});if(playCache.size>200)playCache.delete(playCache.keys().next().value)}
- return {parse:0,url:url||'',header:Object.assign({},PLAY_HEADERS),msg:url?'':'4K解析线路均未返回播放地址'};
+ if(url){lastPlayState={provider:'4K解析线路',status:'ok',error:'',at:Date.now()};return {parse:0,url,header:Object.assign({},PLAY_HEADERS)}}lastPlayState={provider:'4K解析线路',status:'failed',error:'4K解析线路均未返回播放地址',at:Date.now()};return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'4K解析线路均未返回播放地址'};
 }
 async function homeContent(){return {class:await classes(),filters:{}}}
 async function homeVideoContent(){const cs=await classes();if(!cs.length)return {list:[],page:1,pagecount:1,limit:30,total:0};const tid=txt(cs[0].type_id).replace(/^k4_/,'')||'1',d=await api('video',{tid,pg:'1',limit:'30'});return Object.assign({list:validVodItems(d)},pageMeta(d,1,30,1))}
@@ -478,14 +488,14 @@ async function searchContent(wd,quick,pg){const page=pageNumber(pg),keyword=txt(
  if(typeof globalThis.GL_PAN_SEARCH_LIST==='function'){try{const extra=await globalThis.GL_PAN_SEARCH_LIST(txt(wd),{page,limit:18}),rows=Array.isArray(extra)?extra:(extra&&Array.isArray(extra.list)?extra.list:(extra&&Array.isArray(extra.results)?extra.results:[]));list.push(...rows.filter(x=>x&&(x.vod_id||x.id)).map(x=>({vod_id:'pan:'+txt(x.vod_id||x.id),vod_name:txt(x.vod_name||x.name||x.title),vod_pic:txt(x.vod_pic||x.pic||x.cover),vod_remarks:txt(x.vod_remarks||x.remarks||x.year)})));}catch(_){}}
  const seen=new Set(),merged=list.filter(x=>{const k=(x.vod_name+'|'+x.vod_id).toLowerCase();if(seen.has(k))return false;seen.add(k);return true});
  return Object.assign({list:merged},pageMeta(d,page,18,1))}
-async function init(ext){classCache={at:0,value:[]};playCache.clear();detailCache.clear();panSearchCache.clear();panSearchState={endpoint:'',status:'idle',count:0,error:''}}
+async function init(ext){classCache={at:0,value:[]};playCache.clear();detailCache.clear();panSearchCache.clear();panSearchState={endpoint:'',status:'idle',count:0,error:'',unsupported:{}};lastPlayState={provider:'',status:'idle',error:'',at:0};lzCookies.clear()}
 async function home(filter){return homeContent(filter)}
 async function category(tid,pg,filter,extend){return categoryContent(tid,pg)}
 async function search(wd,quick,pg){return searchContent(wd,quick,pg)}
 async function lazy(flag,id){return play(id)}
 async function proxy(params){return [200,'text/plain','text/plain',{},'']}
 const spider={init,home,homeContent,homeVideoContent,category,categoryContent,detail,search,searchContent,play,lazy,proxy,getName:()=> '4K专区',
- async diagnose(){const result={runtime:{req:typeof globalThis.req,request:typeof globalThis.request,fetch:typeof fetch,crypto:!!(globalThis.crypto&&globalThis.crypto.subtle),textEncoder:typeof TextEncoder,textDecoder:typeof TextDecoder,base64:typeof globalThis.atob==='function'&&typeof globalThis.btoa==='function',manualRedirectHeaders:typeof globalThis.req==='function'||typeof globalThis.request==='function'},panSearch:{mode:typeof globalThis.GL_PAN_SEARCH==='function'?'external-hook':typeof globalThis.GL_PAN_SEARCH_LIST==='function'?'external-list':'builtin-PanSou',endpoint:txt(globalThis.GL_PANSOU_API||globalThis.GL_PAN_SEARCH_API||'https://pansou.252035.xyz'),status:panSearchState.status,lastCount:panSearchState.count,unsupported:panSearchState.unsupported||{},lastError:panSearchState.error,cache:panSearchCache.size},cms:[],classCount:0};for(const host of CMS_HOSTS){try{const q=await http(host+'/api.php/app/nav?token=',{headers:API_HEADERS,timeout:8000});result.cms.push({host,status:q.status,valid:!!q.json()});}catch(e){result.cms.push({host,error:String(e)})}}try{result.classCount=(await classes()).length}catch(e){result.classError=String(e)}return result;}
+ async diagnose(){const result={runtime:{req:typeof globalThis.req,request:typeof globalThis.request,fetch:typeof fetch,crypto:!!(globalThis.crypto&&globalThis.crypto.subtle),textEncoder:typeof TextEncoder,textDecoder:typeof TextDecoder,base64:typeof globalThis.atob==='function'&&typeof globalThis.btoa==='function',abortController:typeof AbortController,manualRedirectHeaders:typeof globalThis.req==='function'||typeof globalThis.request==='function',networkBackend:typeof globalThis.req==='function'?'req':typeof globalThis.request==='function'?'request':typeof fetch==='function'?'fetch':'none'},lastPlay:lastPlayState,panSearch:{mode:typeof globalThis.GL_PAN_SEARCH==='function'?'external-hook':typeof globalThis.GL_PAN_SEARCH_LIST==='function'?'external-list':'builtin-PanSou',endpoint:txt(globalThis.GL_PANSOU_API||globalThis.GL_PAN_SEARCH_API||'https://pansou.252035.xyz'),status:panSearchState.status,lastCount:panSearchState.count,unsupported:panSearchState.unsupported||{},lastError:panSearchState.error,cache:panSearchCache.size},cms:[],classCount:0};for(const host of CMS_HOSTS){try{const q=await http(host+'/api.php/app/nav?token=',{headers:API_HEADERS,timeout:8000});result.cms.push({host,status:q.status,valid:!!q.json()});}catch(e){result.cms.push({host,error:String(e)})}}try{result.classCount=(await classes()).length}catch(e){result.classError=String(e)}return result;}
 };
 if(typeof module!=='undefined'&&module.exports)module.exports=spider;
 if(typeof globalThis!=='undefined')globalThis.GL_GULU4K=spider;

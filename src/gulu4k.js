@@ -140,6 +140,63 @@ function normalizePanGroup(g,fallback){
  const label=sourceName&&name.indexOf(sourceName)<0?sourceName+'·'+name:name;
  return [{name:label||'网盘线路',episodes:eps}];
 }
+function isPlayableShareUrl(url){
+ const u=txt(url);
+ return /https?:\/\/drive\.uc\.cn\/s\//i.test(u)||/https?:\/\/pan\.quark\.cn\/s\//i.test(u)||/https?:\/\/share\.feijipan\.com\/s\//i.test(u)||/https?:\/\/[a-z0-9.-]*lanzou[a-z]*\.(?:com|net|org|cn)\//i.test(u)||/https?:\/\/yun\.139\.com\/shareweb\//i.test(u);
+}
+function panHtmlText(value){
+ return txt(value).replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').replace(/&nbsp;/g,' ').replace(/&#39;|&apos;/g,"'").replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>');
+}
+async function builtinPanSearch(title){
+ const jobs=[
+  {id:'盘搜',kind:'pansou',url:'https://pansou.noisework.cn/api/search?kw='+enc(title)},
+  {id:'盘搜2',kind:'pansou',url:'https://so.252035.xyz/api/search?kw='+enc(title)},
+  {id:'盘搜3',kind:'pansou',url:'https://pan.ailinux.de/api/search?kw='+enc(title)},
+  {id:'趣盘',kind:'qupan',url:'https://b.funletu.com/search'},
+  {id:'即刻',kind:'jike',url:'https://api.uuuka.com/api/search?keyword='+enc(title)+'&limit=50'},
+  {id:'大盘搜',kind:'dapanso',url:'https://dapanso.com/search?keyword='+enc(title)+'&page=1'}
+ ];
+ const replies=await Promise.all(jobs.map(async job=>{
+  try{
+   const opt=job.kind==='qupan'?{method:'POST',headers:{'Origin':'https://b.funletu.com','Referer':'https://b.funletu.com/search','Content-Type':'application/json; charset=utf-8'},body:JSON.stringify({keyword:title,categoryid:0,filetypeid:1,courseid:1,page:1,pageSize:15,sortBy:'sort',order:'desc',offset:0}),timeout:10000}:{timeout:10000};
+   const r=await http(job.url,opt);if(r.status<200||r.status>=300)return {job,data:null,text:''};
+   return {job,data:r.json(),text:r.text};
+  }catch(_){return {job,data:null,text:''};}
+ }));
+ const out=[],seen=new Set();
+ const push=(job,url,name,remark,pwd)=>{
+  url=txt(url);name=panHtmlText(name);
+  if(!url||!isPlayableShareUrl(url))return;
+  if(pwd&&!/[?&](?:pwd|passcode)=/i.test(url))url+=(url.includes('?')?'&':'?')+'pwd='+enc(pwd);
+  if(seen.has(url))return;seen.add(url);
+  out.push({vod_id:url,vod_name:name||title,vod_pic:'',vod_remarks:remark||job.id,site_id:job.id,site_name:job.id,share_url:url});
+ };
+ for(const result of replies){
+  const job=result.job,d=asObject(result.data)||{};
+  if(job.kind==='pansou'){
+   const merged=asObject(d.data)&&asObject(d.data.merged_by_type)||{};
+   for(const bucket of Object.values(merged)){
+    if(!Array.isArray(bucket))continue;
+    for(const item of bucket){if(!item)continue;push(job,item.url,item.note||item.title,job.id+'免登',item.password);}
+   }
+  }else if(job.kind==='qupan'){
+   if(Number(d.code)!==200)continue;
+   const items=asObject(d.data)&&d.data.list||[];
+   for(const item of items)if(item)push(job,item.url,item.title||item.name,item.updatetime||'');
+  }else if(job.kind==='jike'){
+   const items=asObject(d.data)&&d.data.items||[];
+   for(const item of items)if(item)push(job,item.source_link,(item.title||'').replace(/<\/?em>/g,''),item.update_time||'');
+  }else if(job.kind==='dapanso'&&result.text){
+   const cards=result.text.split(/<div class=["']item(?:\s|["'])/i).slice(1);
+   for(const card of cards){
+    const tm=card.match(/class=["']title["'][^>]*>([\s\S]*?)<\/a>/i),name=tm?panHtmlText(tm[1]).slice(0,60):title;
+    const links=card.match(/https?:\/\/(?:pan\.quark\.cn\/s\/[A-Za-z0-9]+|drive\.uc\.cn\/s\/[A-Za-z0-9]+)(?:\?[^\s"'<>]*)?/gi)||[];
+    for(const url of links)push(job,url,name,job.id+'免登');
+   }
+  }
+ }
+ return out.slice(0,60);
+}
 function panSearchRows(extra){
  if(Array.isArray(extra))return extra;
  if(!extra||typeof extra!=='object')return [];
@@ -147,9 +204,9 @@ function panSearchRows(extra){
  return [];
 }
 async function searchPanGroups(name,limit,budget){
- const title=txt(name).trim(),searchFn=typeof globalThis.GL_PAN_SEARCH==='function'?globalThis.GL_PAN_SEARCH:(typeof globalThis.GL_PAN_SEARCH_LIST==='function'?globalThis.GL_PAN_SEARCH_LIST:null);if(title.length<2||!searchFn)return [];
+ const title=txt(name).trim(),searchFn=typeof globalThis.GL_PAN_SEARCH==='function'?globalThis.GL_PAN_SEARCH:(typeof globalThis.GL_PAN_SEARCH_LIST==='function'?globalThis.GL_PAN_SEARCH_LIST:null);if(title.length<2)return [];
  const key='pan|'+normalizePanTitle(title),hit=panSearchCache.get(key);if(hit&&Date.now()-hit.at<(hit.ttl||900000))return hit.groups.slice();
- let rows=[];try{rows=panSearchRows(await searchFn(title,{limit:Math.max(4,limit*4),budget,detail:true,page:1}));}catch(_){}
+ let rows=[];try{rows=searchFn?panSearchRows(await searchFn(title,{limit:Math.max(4,limit*4),budget,detail:true,page:1})):await builtinPanSearch(title);}catch(_){rows=[];}
  const candidates=rows.map((row,index)=>({row,index,score:panNameScore(title,row&&(row.vod_name||row.name||row.title||row.file_name||row.keyword||''))}))
  .filter(x=>x.score>=0.62||!txt(x.row&&(x.row.vod_name||x.row.name||x.row.title||x.row.file_name)))
  .sort((a,b)=>{const an=txt(a.row&&(a.row.site_id||a.row.site_name||a.row.site||a.row.source||'')),bn=txt(b.row&&(b.row.site_id||b.row.site_name||b.row.site||b.row.source||''));const ap=PAN_FAST_FIRST.indexOf(an),bp=PAN_FAST_FIRST.indexOf(bn);return (ap<0?99:ap)-(bp<0?99:bp)||b.score-a.score||a.index-b.index;}).slice(0,Math.max(4,limit*3));

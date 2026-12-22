@@ -25,7 +25,7 @@ async function http(url,options){
   const r=await globalThis.req(url,{method,headers,body:options.body,timeout});
   const b=typeof r==='string'?r:(r&&(r.content!=null?r.content:r.body!=null?r.body:r.responseText!=null?r.responseText:r.data));
   const st=r&&typeof r==='object'?(r.statusCode??r.status_code??r.status??200):200;
-  return {status:Number(st),text:typeof b==='string'?b:JSON.stringify(b==null?'':b),json:()=>parseJson(b)};
+  return {status:Number(st),headers:r&&r.headers||{},text:typeof b==='string'?b:JSON.stringify(b==null?'':b),json:()=>parseJson(b)};
  }
  if(typeof globalThis.request==='function'){
   const r=await globalThis.request(url,{method,headers,body:options.body,timeout});
@@ -36,7 +36,7 @@ async function http(url,options){
  if(typeof fetch==='function'){
   const ctl=typeof AbortController!=='undefined'?new AbortController():null;
   const timer=ctl?setTimeout(()=>ctl.abort(),timeout):null;
-  try{const r=await fetch(url,{method,headers,body:options.body,signal:ctl?ctl.signal:undefined,redirect:'follow'});const b=await r.text();return {status:r.status,text:b,json:()=>parseJson(b)}}
+  try{const r=await fetch(url,{method,headers,body:options.body,signal:ctl?ctl.signal:undefined,redirect:options.redirect||'follow',credentials:'include'});const b=await r.text();return {status:r.status,headers:r.headers,text:b,json:()=>parseJson(b)}}
   finally{if(timer)clearTimeout(timer)}
  }
  throw new Error('当前JS运行环境没有 req/request/fetch 网络接口');
@@ -217,10 +217,45 @@ async function ydPlay(share){
  }
  return {parse:0,url:best,header:{'User-Agent':YD_HEADERS['User-Agent'],Referer:YD_HEADERS.Referer}};
 }
+
+const FJ_API='https://api.feijipan.com/';
+const FJ_KEY=new TextEncoder().encode('dingHao-disk-app');
+const FJ_UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const FJ_HEADERS={'User-Agent':FJ_UA,'Accept':'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8','Accept-Language':'zh-CN,zh;q=0.9','sec-ch-ua':'"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"','sec-ch-ua-mobile':'?0','sec-ch-ua-platform':'"Windows"','Sec-Fetch-Dest':'document','Sec-Fetch-Mode':'navigate','Sec-Fetch-Site':'same-site','Sec-Fetch-User':'?1','Upgrade-Insecure-Requests':'1'};
+function feijiShare(raw){const m=txt(raw).match(/^https?:\/\/share\.feijipan\.com\/s\/([A-Za-z0-9]+)/i);return m?{kind:'feiji',id:m[1]}:null;}
+function randomFjId(){const a='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';let out='';for(let i=0;i<20;i++)out+=a[Math.floor(Math.random()*a.length)];return out;}
+function hexBytes(v){return Array.from(v,x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();}
+async function fjEcbHex(value){
+ if(!globalThis.crypto||!crypto.subtle)throw new Error('当前播放器环境不支持WebCrypto AES');
+ const raw=new TextEncoder().encode(String(value)),pad=16-raw.length%16,input=new Uint8Array(raw.length+pad);input.set(raw);input.fill(pad,raw.length);
+ const key=await crypto.subtle.importKey('raw',FJ_KEY,{name:'AES-CBC'},false,['encrypt']),iv=new Uint8Array(16),out=[];
+ for(let i=0;i<input.length;i+=16){const block=input.slice(i,i+16),encrypted=new Uint8Array(await crypto.subtle.encrypt({name:'AES-CBC',iv},key,block));out.push(...encrypted.slice(0,16));}
+ return hexBytes(out);
+}
+function fjQuery(params){return Object.keys(params).map(k=>enc(k)+'='+enc(params[k])).join('&');}
+async function fjList(share){
+ const uuid=randomFjId(),p={devType:6,devModel:'Chrome',uuid,extra:2,timestamp:await fjEcbHex(String(Date.now())),shareId:share.id,type:0,offset:1,limit:110,referer:''};
+ const h=Object.assign({},FJ_HEADERS,{Referer:'https://share.feijipan.com/',Origin:'https://share.feijipan.com',appToken:''});
+ const r=await http(FJ_API+'ws/recommend/list?'+fjQuery(p),{method:'POST',headers:h,timeout:20000});
+ if(r.status<200||r.status>=300)throw new Error('小飞机列表接口HTTP '+r.status);
+ const d=asObject(r.json());if(!d||!['0','None'].includes(String(d.status)))throw new Error(txt(d&&(d.message||d.msg||d.info))||'小飞机分享无效或接口拒绝请求');
+ const files=[];for(const group of Array.isArray(d.list)?d.list:[])for(const f of Array.isArray(group.fileList)?group.fileList:[])files.push({fid:txt(f.fileId),name:txt(f.fileName),uuid});
+ if(!files.length)throw new Error('小飞机分享目录没有文件');
+ return files;
+}
+async function fjPlay(share,file){
+ const uuid=file.uuid||randomFjId(),ms=String(Date.now()),p={downloadId:await fjEcbHex(file.fid+'|'),enable:1,devType:6,uuid,timestamp:await fjEcbHex(ms),auth:await fjEcbHex(file.fid+'|'+ms),shareId:share.id};
+ const h=Object.assign({},FJ_HEADERS,{Referer:'https://share.feijipan.com/s/'+share.id,appToken:''});
+ const r=await http(FJ_API+'ws/file/redirect?'+fjQuery(p),{headers:h,timeout:20000,redirect:'manual'});
+ const location=(r.headers&&((r.headers.get&&r.headers.get('location'))||r.headers.Location||r.headers.location))||'';
+ if([301,302,303,307,308].includes(r.status)&&/^https?:\/\//i.test(location))return {parse:0,url:location,header:{'User-Agent':FJ_UA}};
+ throw new Error('小飞机没有返回302播放直链（可能分享失效、接口风控或运行环境不支持手动重定向）');
+}
 async function play(id){
  let raw=txt(id);if(raw.startsWith(PREFIX))raw=raw.slice(PREFIX.length);
  if(!/^https?:\/\//i.test(raw))return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'播放地址为空或格式不正确'};
  const hit=playCache.get(raw);if(hit&&Date.now()-hit.at<300000)return {parse:0,url:hit.url,header:Object.assign({},hit.header||PLAY_HEADERS)};
+ const fj=feijiShare(raw);if(fj){try{const files=await fjList(fj),file=files.find(x=>/\.(?:mp4|mkv|m4v|mov|ts|m3u8)$/i.test(x.name))||files[0],result=await fjPlay(fj,file);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return result}catch(e){return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'小飞机解析失败：'+txt(e&&e.message||e)}}}
  const yd=yidongShare(raw);if(yd){try{const result=await ydPlay(yd);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return result}catch(e){return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'移动云盘解析失败：'+txt(e&&e.message||e)}}}
  const share=panShare(raw);
  if(share){try{const result=await panSharePlay(share);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return result}catch(e){return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:(share.kind==='uc'?'UC':'夸克')+'解析失败：'+txt(e&&e.message||e)}}}

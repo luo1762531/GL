@@ -90,7 +90,7 @@ async function meta(vid){
  if(Array.isArray(item.vod_url_with_player))sources=item.vod_url_with_player.filter(p=>p&&(p.url||p.play_url||p.playUrl||p.value)).map(p=>[txt(p.name||p.code||p.from||p.flag),String(p.url||p.play_url||p.playUrl||p.value||p.link)]);else if(item.vod_url_with_player&&typeof item.vod_url_with_player==='object')sources=Object.entries(item.vod_url_with_player).map(([k,v])=>[k,typeof v==='string'?v:(v&&(v.url||v.play_url||v.playUrl||v.value)||'')]);
  if(!sources.length){const fs=txt(vod.vod_play_from||vod.play_from||vod.from).split('$$$'),raw=vod.vod_play_url||vod.play_url||vod.urls||'',gs=Array.isArray(raw)?raw.map(x=>typeof x==='string'?x:txt(x&&(x.url||x.play_url||x.value))):txt(raw).split('$$$');sources=gs.map((g,i)=>[fs[i]||('线路'+(i+1)),g])}
  const groups=[];
- for(const [label,group] of sources){const pairs=(Array.isArray(group)?group.map(x=>typeof x==='string'?x:txt(x&&(x.name||x.title||'播放')+'$'+(x.url||x.play_url||x.link||'')):txt(group).split(/[#\r\n]+/)).map(txt).filter(p=>p.includes('$')),eps=[];
+ for(const [label,group] of sources){const pairs=(Array.isArray(group)?group.map(x=>typeof x==='string'?x:txt(x&&(x.name||x.title||'播放')+'$'+(x.url||x.play_url||x.link||''))):txt(group).split(/[#\r\n]+/)).map(txt).filter(p=>p.includes('$')),eps=[];
   for(const p of pairs){const i=p.indexOf('$'),name=p.slice(0,i).trim(),url=p.slice(i+1).trim();if(url&&is4k(url))eps.push(name+'$'+PREFIX+url)}
   if(!eps.length||(pairs.length>1&&eps.length===1))continue;
   let name=label.replace(/[$#]/g,' ').trim()||'高码云';if(!/4k/i.test(name))name='4K·'+name;

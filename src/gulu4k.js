@@ -477,13 +477,13 @@ async function play(id){
  if(!/^https?:\/\//i.test(raw)){lastPlayState={provider:'输入校验',status:'failed',error:'播放地址为空或格式不正确',at:Date.now()};return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'播放地址为空或格式不正确'}}
  const hit=playCache.get(raw);if(hit&&Date.now()-hit.at<300000){lastPlayState={provider:'cache',status:'ok',error:'',at:Date.now()};return {parse:0,url:hit.url,header:Object.assign({},hit.header||PLAY_HEADERS)}}lastPlayState={provider:'',status:'requesting',error:'',at:Date.now()};
  const lz=lanzouShare(raw);if(lz){try{const file=await lzList(lz),result=await lzPlay(lz,file);cachePlay(raw,result);return playSuccess('蓝奏云',result)}catch(e){return playFailure('蓝奏云',e)}}
- const fj=feijiShare(raw);if(fj){try{const files=await fjList(fj),file=files.find(x=>/\.(?:mp4|mkv|m4v|mov|ts|m3u8)$/i.test(x.name))||files[0],result=await fjPlay(fj,file);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return playSuccess('小飞机',result)}catch(e){return playFailure('小飞机',e)}}
- const yd=yidongShare(raw);if(yd){try{const result=await ydPlay(yd);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return playSuccess('139移动云盘',result)}catch(e){return playFailure('139移动云盘',e)}}
+ const fj=feijiShare(raw);if(fj){try{const files=await fjList(fj),file=files.find(x=>/\.(?:mp4|mkv|m4v|mov|ts|m3u8)$/i.test(x.name))||files[0],result=await fjPlay(fj,file);cachePlay(raw,result);return playSuccess('小飞机',result)}catch(e){return playFailure('小飞机',e)}}
+ const yd=yidongShare(raw);if(yd){try{const result=await ydPlay(yd);cachePlay(raw,result);return playSuccess('139移动云盘',result)}catch(e){return playFailure('139移动云盘',e)}}
  const share=panShare(raw);
- if(share){try{const result=await panSharePlay(share);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return playSuccess(share.kind==='uc'?'UC':'夸克',result)}catch(e){return playFailure(share.kind==='uc'?'UC':'夸克',e)}}
+ if(share){try{const result=await panSharePlay(share);cachePlay(raw,result);return playSuccess(share.kind==='uc'?'UC':'夸克',result)}catch(e){return playFailure(share.kind==='uc'?'UC':'夸克',e)}}
  const host=hostOf(raw);
  let url=/(?:^|\.)(?:cmecloud\.cn|pan\.wo\.cn|telecomjs\.com|189\.cn|yuntong\.pan|wo\.cn)$/i.test(host)?raw:await resolve4k(raw);
- if(url){playCache.set(raw,{at:Date.now(),url,header:Object.assign({},PLAY_HEADERS)});if(playCache.size>200)playCache.delete(playCache.keys().next().value)}
+ if(url)cachePlay(raw,{url,header:Object.assign({},PLAY_HEADERS)});
  if(url){lastPlayState={provider:'4K解析线路',status:'ok',error:'',at:Date.now()};return {parse:0,url,header:Object.assign({},PLAY_HEADERS)}}lastPlayState={provider:'4K解析线路',status:'failed',error:'4K解析线路均未返回播放地址',at:Date.now()};return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'4K解析线路均未返回播放地址'};
 }
 async function homeContent(){return {class:await classes(),filters:{}}}

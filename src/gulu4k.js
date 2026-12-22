@@ -13,7 +13,10 @@ let classCache={at:0,value:[]}, playCache=new Map(), detailCache=new Map();
 const enc=v=>encodeURIComponent(String(v==null?'':v));
 const txt=v=>String(v==null?'':v).trim();
 const parseJson=v=>{try{return typeof v==='string'?JSON.parse(v):v}catch(_){return null}};
-const getList=o=>o&&Array.isArray(o.list)?o.list:[];
+const getList=o=>{if(!o||typeof o!=='object')return [];if(Array.isArray(o.list))return o.list;if(o.data&&Array.isArray(o.data.list))return o.data.list;if(Array.isArray(o.data))return o.data;if(o.result&&Array.isArray(o.result.list))return o.result.list;return []};
+const pageMeta=(d,page,limit,fallback)=>{const x=d&&d.data&&typeof d.data==='object'?Object.assign({},d,d.data):d||{};return {page,pagecount:parseInt(x.pagecount||x.page_count||x.last_page,10)||fallback||1,limit:parseInt(x.limit||x.page_size,10)||limit,total:parseInt(x.total||x.total_count,10)||0}};
+const uniqueEpisodes=eps=>{const seen=new Set();return eps.filter(e=>{const k=txt(e).toLowerCase();if(!k||seen.has(k))return false;seen.add(k);return true})};
+const uniqueGroups=groups=>{const seen=new Set();return groups.filter(g=>{if(!g||!Array.isArray(g.episodes))return false;g.episodes=uniqueEpisodes(g.episodes);const k=txt(g.name).toLowerCase()+'|'+g.episodes.join('|');if(!g.episodes.length||seen.has(k))return false;seen.add(k);return true})};
 async function http(url,options){
  options=options||{}; const headers=Object.assign({},options.headers||{}), timeout=options.timeout||12000;
  if(typeof globalThis.req==='function'){
@@ -80,7 +83,7 @@ async function resolve4k(raw){
  }return '';
 }
 async function meta(vid){
- const d=await api('video_detail',{id:txt(vid)}),item=d&&d.data;
+ const d=await api('video_detail',{id:txt(vid)}),item=d&&(d.data&&typeof d.data==='object'?(d.data.vod||d.data):d.vod);
  if(!item||typeof item!=='object')return {vod:null,groups:[]};
  const vod=Object.assign({},item);delete vod.vod_url_with_player;let sources=[];
  if(Array.isArray(item.vod_url_with_player))sources=item.vod_url_with_player.filter(p=>p&&p.url).map(p=>[txt(p.name||p.code),String(p.url)]);
@@ -90,7 +93,7 @@ async function meta(vid){
   for(const p of pairs){const i=p.indexOf('$'),name=p.slice(0,i).trim(),url=p.slice(i+1).trim();if(url&&is4k(url))eps.push(name+'$'+PREFIX+url)}
   if(!eps.length||(pairs.length>1&&eps.length===1))continue;
   let name=label.replace(/[$#]/g,' ').trim()||'高码云';if(!/4k/i.test(name))name='4K·'+name;
-  groups.push({name,episodes:eps});if(groups.length>=2)break;
+  groups.push({name,episodes:uniqueEpisodes(eps)});if(groups.length>=4)break;
  }
  return {vod,groups};
 }
@@ -98,10 +101,14 @@ async function detail(id){
  const raw=txt(id).replace(/^k4:/,''),hit=detailCache.get(raw);
  if(hit&&Date.now()-hit.at<300000)return {list:[Object.assign({},hit.vod)]};
  const m=await meta(raw);if(!m.vod)return {list:[]};
- const v=Object.assign({},m.vod);
- v.vod_play_from=m.groups.map(g=>g.name).join('$$$');
- v.vod_play_url=m.groups.map(g=>g.episodes.join('#')).join('$$$');
- if(!m.groups.length)v.vod_content=(txt(v.vod_content)+'\n⚠ 当前片源没有筛选出完整的4K播放线路；分类结果不代表已有可播放地址。').trim();
+ const v=Object.assign({},m.vod);let groups=m.groups.slice();
+ if(typeof globalThis.GL_PAN_SEARCH==='function'){
+  try{const extra=await globalThis.GL_PAN_SEARCH(txt(v.vod_name),{limit:3,budget:4500});if(Array.isArray(extra))groups=groups.concat(extra.filter(g=>g&&g.name&&Array.isArray(g.episodes)).map(g=>({name:txt(g.name),episodes:g.episodes.map(txt).filter(e=>e.includes('$')&&!e.endsWith('$none'))})));}catch(_){}
+ }
+ groups=uniqueGroups(groups);
+ v.vod_play_from=groups.map(g=>g.name).join('$$$');
+ v.vod_play_url=groups.map(g=>g.episodes.join('#')).join('$$$');
+ if(!groups.length)v.vod_content=(txt(v.vod_content)+'\\n⚠ 当前片源没有筛选出可用播放线路；分类结果不代表已有可播放地址。').trim();
  detailCache.set(raw,{at:Date.now(),vod:v});if(detailCache.size>80)detailCache.delete(detailCache.keys().next().value);
  return {list:[v]};
 }
@@ -116,14 +123,19 @@ async function play(id){
 }
 async function homeContent(){return {class:await classes(),filters:{}}}
 async function homeVideoContent(){const d=await api('video',{tid:'1',pg:'1',limit:'30'});return {list:getList(d).filter(x=>x&&typeof x==='object').map(vodItem)}}
-async function categoryContent(tid,pg){const id=txt(tid).replace(/^k4_/,'')||'1',page=pageNumber(pg),d=await api('video',{tid:id,pg:String(page),limit:'18'});return {list:getList(d).filter(x=>x&&typeof x==='object').map(vodItem),page,pagecount:parseInt(d.pagecount,10)||9999,limit:parseInt(d.limit,10)||18,total:parseInt(d.total,10)||0}}
-async function searchContent(wd,quick,pg){const page=pageNumber(pg),d=await api('search',{text:txt(wd),pg:String(page)}),list=getList(d).filter(x=>x&&typeof x==='object').map(vodItem);return {list,page,pagecount:parseInt(d.pagecount,10)||1,total:parseInt(d.total,10)||list.length}}
+async function categoryContent(tid,pg){const id=txt(tid).replace(/^k4_/,'')||'1',page=pageNumber(pg),d=await api('video',{tid:id,pg:String(page),limit:'18'});return Object.assign({list:getList(d).filter(x=>x&&typeof x==='object').map(vodItem)},pageMeta(d,page,18,9999))}
+async function searchContent(wd,quick,pg){const page=pageNumber(pg),d=await api('search',{text:txt(wd),pg:String(page)}),list=getList(d).filter(x=>x&&typeof x==='object').map(vodItem);
+ if(typeof globalThis.GL_PAN_SEARCH_LIST==='function'){try{const extra=await globalThis.GL_PAN_SEARCH_LIST(txt(wd),{page,limit:18});if(Array.isArray(extra))list.push(...extra.filter(x=>x&&x.vod_id).map(x=>({vod_id:'pan:'+txt(x.vod_id),vod_name:txt(x.vod_name),vod_pic:txt(x.vod_pic),vod_remarks:txt(x.vod_remarks)})));}catch(_){}}
+ const seen=new Set(),merged=list.filter(x=>{const k=(x.vod_name+'|'+x.vod_id).toLowerCase();if(seen.has(k))return false;seen.add(k);return true});
+ return Object.assign({list:merged},pageMeta(d,page,18,1))}
 async function init(ext){classCache={at:0,value:[]};playCache.clear();detailCache.clear()}
 async function home(filter){return homeContent(filter)}
 async function category(tid,pg,filter,extend){return categoryContent(tid,pg)}
 async function search(wd,quick,pg){return searchContent(wd,quick,pg)}
 async function lazy(flag,id){return play(id)}
 async function proxy(params){return [200,'text/plain','text/plain',{},'']}
-const spider={init,home,homeContent,homeVideoContent,category,categoryContent,detail,search,searchContent,play,lazy,proxy,getName:()=> '4K专区'};
+const spider={init,home,homeContent,homeVideoContent,category,categoryContent,detail,search,searchContent,play,lazy,proxy,getName:()=> '4K专区',
+ async diagnose(){const result={runtime:{req:typeof globalThis.req,request:typeof globalThis.request,fetch:typeof fetch},cms:[],classCount:0};for(const host of CMS_HOSTS){try{const q=await http(host+'/api.php/app/nav?token=',{headers:API_HEADERS,timeout:8000});result.cms.push({host,status:q.status,valid:!!q.json()});}catch(e){result.cms.push({host,error:String(e)})}}try{result.classCount=(await classes()).length}catch(e){result.classError=String(e)}return result;}
+};
 if(typeof module!=='undefined'&&module.exports)module.exports=spider;
 if(typeof globalThis!=='undefined')globalThis.GL_GULU4K=spider;

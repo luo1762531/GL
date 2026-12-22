@@ -92,7 +92,7 @@ async function meta(vid){
  const d=await api('video_detail',{id:txt(vid)}),root=unwrap(d),item=root&&(asObject(root.vod)||asObject(root.video)||asObject(root.detail)||asObject(root.vod_info)||asObject(root.videoInfo)||asObject(root.item)||asObject(root.info)||root);
  if(!item||typeof item!=='object'||Array.isArray(item))return {vod:null,groups:[]};
  const vod=Object.assign({},item);delete vod.vod_url_with_player;let sources=[];const playerData=typeof item.vod_url_with_player==='string'?parseJson(item.vod_url_with_player):item.vod_url_with_player;
- if(Array.isArray(playerData))sources=playerData.filter(p=>p&&(p.url||p.play_url||p.playUrl||p.fileUrl||p.file_url||p.url_with_player||p.urlWithPlayer||p.value||p.list||p.urls||p.episodes)).map(p=>[txt(p.name||p.code||p.from||p.flag||p.player||p.source_name),p.url||p.play_url||p.playUrl||p.value||p.list||p.urls||p.episodes]);else if(playerData&&typeof playerData==='object')sources=Object.entries(playerData).map(([k,v])=>[k,typeof v==='string'||Array.isArray(v)?v:(v&&(v.url||v.play_url||v.playUrl||v.value||v.list||v.urls)||'')]);
+ if(Array.isArray(playerData))sources=playerData.filter(p=>p&&(p.url||p.play_url||p.playUrl||p.fileUrl||p.file_url||p.url_with_player||p.urlWithPlayer||p.value||p.list||p.urls||p.episodes)).map(p=>[txt(p.name||p.code||p.from||p.flag||p.player||p.source_name),p.url||p.play_url||p.playUrl||p.value||p.list||p.urls||p.episodes]);else if(playerData&&typeof playerData==='object')sources=Object.entries(playerData).map(([k,v])=>[k,typeof v==='string'||Array.isArray(v)?v:(v&&(v.url||v.play_url||v.playUrl||v.fileUrl||v.file_url||v.url_with_player||v.urlWithPlayer||v.value||v.list||v.urls||v.episodes)||'')]);
  if(!sources.length){const fs=txt(vod.vod_play_from||vod.play_from||vod.from).split('$$$'),raw=vod.vod_play_url||vod.play_url||vod.urls||'',gs=Array.isArray(raw)?raw.map(x=>typeof x==='string'?x:txt(x&&(x.url||x.play_url||x.value))):txt(raw).split('$$$');sources=gs.map((g,i)=>[fs[i]||('线路'+(i+1)),g])}
  const groups=[];
  for(const [label,group] of sources){const pairs=(Array.isArray(group)?group.map(x=>typeof x==='string'?x:txt(x&&(x.name||x.title||x.episode||x.file_name||'播放')+'$'+(x.url||x.play_url||x.playUrl||x.link||x.value||x.url_with_player||''))):(group&&typeof group==='object'?Object.entries(group).map(([n,u])=>txt(n)+'$'+txt(typeof u==='string'?u:u&&(u.url||u.play_url||u.playUrl||u.link||u.value||u.url_with_player||''))):txt(group).split(/[#\r\n]+/))).map(txt).filter(p=>p.includes('$')),eps=[];
@@ -120,15 +120,15 @@ async function detail(id){
 }
 async function play(id){
  let raw=txt(id);if(raw.startsWith(PREFIX))raw=raw.slice(PREFIX.length);
- if(!/^https?:\/\//i.test(raw))return {parse:0,url:'',header:PLAY_HEADERS};
- const hit=playCache.get(raw);if(hit&&Date.now()-hit.at<300000)return {parse:0,url:hit.url,header:PLAY_HEADERS};
+ if(!/^https?:\/\//i.test(raw))return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS)};
+ const hit=playCache.get(raw);if(hit&&Date.now()-hit.at<300000)return {parse:0,url:hit.url,header:Object.assign({},PLAY_HEADERS)};
  const host=hostOf(raw);
  let url=/(?:^|\.)(?:cmecloud\.cn|pan\.wo\.cn|telecomjs\.com|189\.cn|yuntong\.pan|wo\.cn)$/i.test(host)?raw:await resolve4k(raw);
  if(url){playCache.set(raw,{at:Date.now(),url});if(playCache.size>200)playCache.delete(playCache.keys().next().value)}
- return {parse:0,url:url||'',header:PLAY_HEADERS};
+ return {parse:0,url:url||'',header:Object.assign({},PLAY_HEADERS)};
 }
 async function homeContent(){return {class:await classes(),filters:{}}}
-async function homeVideoContent(){const cs=await classes(),tid=txt(cs[0]&&cs[0].type_id).replace(/^k4_/,'')||'1',d=await api('video',{tid,pg:'1',limit:'30'});return Object.assign({list:validVodItems(d)},pageMeta(d,1,30,1))}
+async function homeVideoContent(){const cs=await classes();if(!cs.length)return {list:[],page:1,pagecount:1,limit:30,total:0};const tid=txt(cs[0].type_id).replace(/^k4_/,'')||'1',d=await api('video',{tid,pg:'1',limit:'30'});return Object.assign({list:validVodItems(d)},pageMeta(d,1,30,1))}
 async function categoryContent(tid,pg){const id=txt(tid&&typeof tid==='object'?(tid.type_id||tid.typeId||tid.id||tid.value):tid).replace(/^k4_/,'')||'1',page=pageNumber(pg),d=await api('video',{tid:id,pg:String(page),limit:'18'});return Object.assign({list:validVodItems(d)},pageMeta(d,page,18,1))}
 async function searchContent(wd,quick,pg){const page=pageNumber(pg),keyword=txt(wd).slice(0,120),d=await api('search',{text:keyword,wd:keyword,pg:String(page),page:String(page)}),list=validVodItems(d);
  if(typeof globalThis.GL_PAN_SEARCH_LIST==='function'){try{const extra=await globalThis.GL_PAN_SEARCH_LIST(txt(wd),{page,limit:18}),rows=Array.isArray(extra)?extra:(extra&&Array.isArray(extra.list)?extra.list:(extra&&Array.isArray(extra.results)?extra.results:[]));list.push(...rows.filter(x=>x&&(x.vod_id||x.id)).map(x=>({vod_id:'pan:'+txt(x.vod_id||x.id),vod_name:txt(x.vod_name||x.name||x.title),vod_pic:txt(x.vod_pic||x.pic||x.cover),vod_remarks:txt(x.vod_remarks||x.remarks||x.year)})));}catch(_){}}

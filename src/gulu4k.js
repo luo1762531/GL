@@ -242,10 +242,11 @@ async function detail(id){
 const PAN_UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36';
 const PAN_VIDEO=/\.(?:mp4|mkv|avi|mov|m4v|ts|m3u8|mpd|flv|wmv)(?:$|[?#])/i;
 function panShare(raw){
- let m=txt(raw).match(/^https?:\/\/drive\.uc\.cn\/s\/([A-Za-z0-9]+)(?:\?.*?(?:pwd|passcode)=([\w-]+))?/i);
- if(m)return {kind:'uc',id:m[1],pwd:m[2]||''};
- m=txt(raw).match(/^https?:\/\/pan\.quark\.cn\/s\/([A-Za-z0-9]+)(?:\?.*?(?:pwd|passcode)=([\w-]+))?/i);
- if(m)return {kind:'quark',id:m[1],pwd:m[2]||''};
+ const value=txt(raw).trim().replace(/[),，。；;]+$/,'');
+ let m=value.match(/^https?:\/\/drive\.uc\.cn\/s\/([A-Za-z0-9]+)(?:[/?#].*)?$/i);
+ if(m)return {kind:'uc',id:m[1],pwd:(value.match(/[?&#](?:pwd|passcode|password)=([\w-]+)/i)||[])[1]||''};
+ m=value.match(/^https?:\/\/pan\.quark\.cn\/s\/([A-Za-z0-9]+)(?:[/?#].*)?$/i);
+ if(m)return {kind:'quark',id:m[1],pwd:(value.match(/[?&#](?:pwd|passcode|password)=([\w-]+)/i)||[])[1]||''};
  return null;
 }
 async function panJson(url,body,headers){
@@ -283,20 +284,32 @@ async function panSharePlay(share){
  return {parse:0,url,header:h};
 }
 
+function utf8Bytes(value){
+ const str=String(value==null?'':value);
+ if(typeof TextEncoder!=='undefined')return new TextEncoder().encode(str);
+ const encoded=unescape(encodeURIComponent(str)),out=new Uint8Array(encoded.length);
+ for(let i=0;i<encoded.length;i++)out[i]=encoded.charCodeAt(i);
+ return out;
+}
+function utf8Text(bytes){
+ if(typeof TextDecoder!=='undefined')return new TextDecoder().decode(bytes);
+ let encoded='';for(const b of bytes)encoded+='%'+('0'+b.toString(16)).slice(-2);
+ try{return decodeURIComponent(encoded)}catch(_){return ''}
+}
 const YD_BASE='https://share-kd-njs.yun.139.com/yun-share';
-const YD_KEY=new TextEncoder().encode('PVGDwmcvfs1uV3d1');
+const YD_KEY=utf8Bytes('PVGDwmcvfs1uV3d1');
 const YD_HEADERS={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0','Accept':'application/json, text/plain, */*','Content-Type':'application/json;charset=UTF-8','X-Deviceinfo':'||9|12.27.0|firefox|140.0|12b780037221ab547c682223327dc9cd||linux unknow|1920X526|zh-CN|||','hcy-cool-flag':'1','CMS-DEVICE':'default','x-m4c-caller':'PC','X-Yun-Api-Version':'v1','Origin':'https://yun.139.com','Referer':'https://yun.139.com/'};
-function yidongShare(raw){const m=txt(raw).match(/yun\.139\.com\/shareweb\/#?\/?w?\/?i\/([A-Za-z0-9]+)/i);return m?{kind:'139',id:m[1],pwd:(txt(raw).match(/[?&](?:pwd|passwd|password)=([A-Za-z0-9]+)/i)||[])[1]||''}:null;}
+function yidongShare(raw){const value=txt(raw).trim().replace(/[),，。；;]+$/,'');const m=value.match(/yun\.139\.com\/shareweb\/(?:#\/(?:w\/)?i\/|(?:w\/)?i\/)([A-Za-z0-9]+)/i);return m?{kind:'139',id:m[1],pwd:(value.match(/[?&#](?:pwd|passwd|password|passcode)=([A-Za-z0-9]+)/i)||[])[1]||''}:null;}
 function b64bytes(bytes){let bin='';for(let i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);return btoa(bin);}
 function unb64bytes(v){const bin=atob(v),out=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);return out;}
 async function ydCrypt(data,encrypt){
  if(!globalThis.crypto||!crypto.subtle)throw new Error('当前播放器JS环境不支持WebCrypto AES-CBC');
  const iv=encrypt?crypto.getRandomValues(new Uint8Array(16)):data.slice(0,16);
- const input=encrypt?new TextEncoder().encode(JSON.stringify(data)):data.slice(16);
+ const input=encrypt?utf8Bytes(JSON.stringify(data)):data.slice(16);
  const key=await crypto.subtle.importKey('raw',YD_KEY,{name:'AES-CBC'},false,[encrypt?'encrypt':'decrypt']);
  const out=await crypto.subtle[encrypt?'encrypt':'decrypt']({name:'AES-CBC',iv},key,input);
  if(encrypt){const all=new Uint8Array(16+out.byteLength);all.set(iv);all.set(new Uint8Array(out),16);return b64bytes(all);}
- return JSON.parse(new TextDecoder().decode(out));
+ return JSON.parse(utf8Text(out));
 }
 async function ydPost(path,payload){
  const body=await ydCrypt(payload,true);
@@ -340,15 +353,15 @@ async function ydPlay(share){
 }
 
 const FJ_API='https://api.feijipan.com/';
-const FJ_KEY=new TextEncoder().encode('dingHao-disk-app');
+const FJ_KEY=utf8Bytes('dingHao-disk-app');
 const FJ_UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const FJ_HEADERS={'User-Agent':FJ_UA,'Accept':'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8','Accept-Language':'zh-CN,zh;q=0.9','sec-ch-ua':'"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"','sec-ch-ua-mobile':'?0','sec-ch-ua-platform':'"Windows"','Sec-Fetch-Dest':'document','Sec-Fetch-Mode':'navigate','Sec-Fetch-Site':'same-site','Sec-Fetch-User':'?1','Upgrade-Insecure-Requests':'1'};
-function feijiShare(raw){const m=txt(raw).match(/^https?:\/\/share\.feijipan\.com\/s\/([A-Za-z0-9]+)/i);return m?{kind:'feiji',id:m[1]}:null;}
+function feijiShare(raw){const value=txt(raw).trim().replace(/[),，。；;]+$/,'');const m=value.match(/^https?:\/\/share\.feijipan\.com\/s\/([A-Za-z0-9]+)(?:[/?#].*)?$/i);return m?{kind:'feiji',id:m[1]}:null;}
 function randomFjId(){const a='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';let out='';for(let i=0;i<20;i++)out+=a[Math.floor(Math.random()*a.length)];return out;}
 function hexBytes(v){return Array.from(v,x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();}
 async function fjEcbHex(value){
  if(!globalThis.crypto||!crypto.subtle)throw new Error('当前播放器环境不支持WebCrypto AES');
- const raw=new TextEncoder().encode(String(value)),pad=16-raw.length%16,input=new Uint8Array(raw.length+pad);input.set(raw);input.fill(pad,raw.length);
+ const raw=utf8Bytes(String(value)),pad=16-raw.length%16,input=new Uint8Array(raw.length+pad);input.set(raw);input.fill(pad,raw.length);
  const key=await crypto.subtle.importKey('raw',FJ_KEY,{name:'AES-CBC'},false,['encrypt']),iv=new Uint8Array(16),out=[];
  for(let i=0;i<input.length;i+=16){const block=input.slice(i,i+16),encrypted=new Uint8Array(await crypto.subtle.encrypt({name:'AES-CBC',iv},key,block));out.push(...encrypted.slice(0,16));}
  return hexBytes(out);
@@ -376,7 +389,7 @@ async function fjPlay(share,file){
 const LZ_BOX=[6,28,34,31,33,18,30,23,9,8,19,38,17,24,0,5,32,21,10,22,25,14,15,3,16,27,13,35,2,29,11,26,4,36,1,39,37,7,20,12],LZ_MASK='3000176000856006061501533003690027800375';
 const LZ_UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.39 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.39';
 const lzCookies=new Map();
-function lanzouShare(raw){const m=txt(raw).match(/^(https?:\/\/([a-z0-9.-]*lanzou[a-z]*\.(?:com|net|org|cn)))\/([^/?#\s]+)/i);return m?{kind:'lanzou',host:m[1],id:m[3],pwd:(txt(raw).match(/[?&]pwd=([A-Za-z0-9]+)/i)||[])[1]||''}:null;}
+function lanzouShare(raw){const value=txt(raw).trim().replace(/[),，。；;]+$/,'');const m=value.match(/^(https?:\/\/([a-z0-9.-]*lanzou[a-z]*\.(?:com|net|org|cn)))\/([^/?#\s]+)(?:[?#].*)?$/i);return m?{kind:'lanzou',host:m[1],id:m[3],pwd:(value.match(/[?&#](?:pwd|passcode|password)=([A-Za-z0-9]+)/i)||[])[1]||''}:null;}
 function lzCookie(host){return lzCookies.get(hostOf(host))||'';}
 function lzSetCookie(host,value){if(value)lzCookies.set(hostOf(host),'acw_sc__v2='+value);}
 function lzAcw(arg){const box=new Array(arg.length).fill('\0');for(let i=0;i<LZ_BOX.length;i++){const j=LZ_BOX[i];if(j<box.length)box[j]=arg.charCodeAt(i)||0;}let out='';for(let i=0;i<Math.min(box.length,LZ_MASK.length)-1;i+=2){const a=parseInt(String.fromCharCode(box[i],box[i+1]),16),b=parseInt(LZ_MASK.slice(i,i+2),16);if(!Number.isFinite(a)||!Number.isFinite(b))break;out+=((a^b).toString(16).padStart(2,'0'));}return out;}
@@ -465,7 +478,7 @@ async function search(wd,quick,pg){return searchContent(wd,quick,pg)}
 async function lazy(flag,id){return play(id)}
 async function proxy(params){return [200,'text/plain','text/plain',{},'']}
 const spider={init,home,homeContent,homeVideoContent,category,categoryContent,detail,search,searchContent,play,lazy,proxy,getName:()=> '4K专区',
- async diagnose(){const result={runtime:{req:typeof globalThis.req,request:typeof globalThis.request,fetch:typeof fetch,crypto:!!(globalThis.crypto&&globalThis.crypto.subtle),textEncoder:typeof TextEncoder,manualRedirectHeaders:typeof globalThis.req==='function'||typeof globalThis.request==='function'},panSearch:{mode:typeof globalThis.GL_PAN_SEARCH==='function'?'external-hook':typeof globalThis.GL_PAN_SEARCH_LIST==='function'?'external-list':'builtin-PanSou',endpoint:txt(globalThis.GL_PANSOU_API||globalThis.GL_PAN_SEARCH_API||'https://pansou.252035.xyz'),status:panSearchState.status,lastCount:panSearchState.count,unsupported:panSearchState.unsupported||{},lastError:panSearchState.error,cache:panSearchCache.size},cms:[],classCount:0};for(const host of CMS_HOSTS){try{const q=await http(host+'/api.php/app/nav?token=',{headers:API_HEADERS,timeout:8000});result.cms.push({host,status:q.status,valid:!!q.json()});}catch(e){result.cms.push({host,error:String(e)})}}try{result.classCount=(await classes()).length}catch(e){result.classError=String(e)}return result;}
+ async diagnose(){const result={runtime:{req:typeof globalThis.req,request:typeof globalThis.request,fetch:typeof fetch,crypto:!!(globalThis.crypto&&globalThis.crypto.subtle),textEncoder:typeof TextEncoder,textDecoder:typeof TextDecoder,base64:typeof globalThis.atob==='function'&&typeof globalThis.btoa==='function',manualRedirectHeaders:typeof globalThis.req==='function'||typeof globalThis.request==='function'},panSearch:{mode:typeof globalThis.GL_PAN_SEARCH==='function'?'external-hook':typeof globalThis.GL_PAN_SEARCH_LIST==='function'?'external-list':'builtin-PanSou',endpoint:txt(globalThis.GL_PANSOU_API||globalThis.GL_PAN_SEARCH_API||'https://pansou.252035.xyz'),status:panSearchState.status,lastCount:panSearchState.count,unsupported:panSearchState.unsupported||{},lastError:panSearchState.error,cache:panSearchCache.size},cms:[],classCount:0};for(const host of CMS_HOSTS){try{const q=await http(host+'/api.php/app/nav?token=',{headers:API_HEADERS,timeout:8000});result.cms.push({host,status:q.status,valid:!!q.json()});}catch(e){result.cms.push({host,error:String(e)})}}try{result.classCount=(await classes()).length}catch(e){result.classError=String(e)}return result;}
 };
 if(typeof module!=='undefined'&&module.exports)module.exports=spider;
 if(typeof globalThis!=='undefined')globalThis.GL_GULU4K=spider;

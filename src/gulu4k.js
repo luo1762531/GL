@@ -163,10 +163,65 @@ async function panSharePlay(share){
  const h={'User-Agent':PAN_UA,'Accept-Encoding':'identity',Referer:share.kind==='uc'?url+'\\\\':origin};
  return {parse:0,url,header:h};
 }
+
+const YD_BASE='https://share-kd-njs.yun.139.com/yun-share';
+const YD_KEY=new TextEncoder().encode('PVGDwmcvfs1uV3d1');
+const YD_HEADERS={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0','Accept':'application/json, text/plain, */*','Content-Type':'text/plain;charset=UTF-8','X-Deviceinfo':'||9|12.27.0|firefox|140.0|12b780037221ab547c682223327dc9cd||linux unknow|1920X526|zh-CN|||','hcy-cool-flag':'1','CMS-DEVICE':'default','x-m4c-caller':'PC','X-Yun-Api-Version':'v1','Origin':'https://yun.139.com','Referer':'https://yun.139.com/'};
+function yidongShare(raw){const m=txt(raw).match(/yun\.139\.com\/shareweb\/#?\/?w?\/?i\/([A-Za-z0-9]+)/i);return m?{kind:'139',id:m[1],pwd:(txt(raw).match(/[?&]pwd=([A-Za-z0-9]+)/i)||[])[1]||''}:null;}
+function b64bytes(bytes){let bin='';for(let i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);return btoa(bin);}
+function unb64bytes(v){const bin=atob(v),out=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);return out;}
+async function ydCrypt(data,encrypt){
+ if(!globalThis.crypto||!crypto.subtle)throw new Error('当前播放器JS环境不支持WebCrypto AES-CBC');
+ const iv=encrypt?crypto.getRandomValues(new Uint8Array(16)):data.slice(0,16);
+ const input=encrypt?new TextEncoder().encode(JSON.stringify(data)):data.slice(16);
+ const key=await crypto.subtle.importKey('raw',YD_KEY,{name:'AES-CBC'},false,[encrypt?'encrypt':'decrypt']);
+ const out=await crypto.subtle[encrypt?'encrypt':'decrypt']({name:'AES-CBC',iv},key,input);
+ if(encrypt){const all=new Uint8Array(16+out.byteLength);all.set(iv);all.set(new Uint8Array(out),16);return b64bytes(all);}
+ return JSON.parse(new TextDecoder().decode(out));
+}
+async function ydPost(path,payload){
+ const body=await ydCrypt(payload,true);
+ const r=await http(YD_BASE+path,{method:'POST',headers:YD_HEADERS,body,timeout:25000});
+ if(r.status<200||r.status>=300)throw new Error('139接口HTTP '+r.status);
+ let result;try{result=await ydCrypt(unb64bytes(txt(r.text)),false)}catch(e){throw new Error('139接口响应解密失败：'+txt(e&&e.message||e))}
+ if(!result||typeof result!=='object')throw new Error('139接口返回格式异常');
+ return result;
+}
+async function ydPlay(share){
+ const listPath='/richlifeApp/devapp/IOutLink/getOutLinkInfoV6',contentPath='/richlifeApp/devapp/IOutLink/getContentInfoFromOutLink';
+ const queue=[''],seen=new Set(),files=[];
+ for(let depth=0;depth<4&&queue.length&&files.length<30;depth++){
+  const next=[];
+  for(const parent of queue.slice(0,8)){
+   if(seen.has(parent))continue;seen.add(parent);
+   const req={account:'',linkID:share.id,pCaID:parent||'root'};if(share.pwd)req.passwd=share.pwd;
+   const page=await ydPost(listPath,{getOutLinkInfoReq:req}),data=page.data||{};
+   for(const f of (data.coLst||[]))files.push(f);
+   for(const d of (data.caLst||[]))if(d.caID)next.push(d.caID);
+   if(files.length>=30)break;
+  }
+  queue.splice(0,queue.length,...next);
+ }
+ if(!files.length)throw new Error('139分享目录为空、提取码错误或分享已失效');
+ const f=files.find(x=>/\.(?:mp4|m3u8|mkv|mov|ts|m4v)$/i.test(txt(x.coName||x.coSuffix)))||files[0];
+ const info=await ydPost(contentPath,{getContentInfoFromOutLinkReq:{account:'',linkID:share.id,contentId:f.coID}});
+ if(String(info.resultCode)!=='0')throw new Error(txt(info.resultDesc||info.message||'139文件详情请求失败'));
+ const ci=(info.data||{}).contentInfo||{},url=txt(ci.presentHURL||ci.presentURL||ci.presentLURL);
+ if(!/^https?:\/\//i.test(url))throw new Error('139未返回视频播放地址');
+ let best=url;
+ if(/\.m3u8(?:$|\?)/i.test(url)){
+  try{const m=await http(url,{headers:{'User-Agent':YD_HEADERS['User-Agent'],Referer:YD_HEADERS.Referer},timeout:12000});
+   const lines=m.text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);let area=-1;
+   for(let n=0;n<lines.length;n++)if(lines[n].startsWith('#EXT-X-STREAM-INF')){const z=lines[n].match(/RESOLUTION=(\d+)x(\d+)/),a=z?Number(z[1])*Number(z[2]):0;if(lines[n+1]&&!lines[n+1].startsWith('#')&&a>area){area=a;best=new URL(lines[n+1],url).href;if(!lines[n+1].includes('?')&&url.includes('?'))best+='?'+url.split('?')[1];}}
+  }catch(_){}
+ }
+ return {parse:0,url:best,header:{'User-Agent':YD_HEADERS['User-Agent'],Referer:YD_HEADERS.Referer}};
+}
 async function play(id){
  let raw=txt(id);if(raw.startsWith(PREFIX))raw=raw.slice(PREFIX.length);
  if(!/^https?:\/\//i.test(raw))return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'播放地址为空或格式不正确'};
  const hit=playCache.get(raw);if(hit&&Date.now()-hit.at<300000)return {parse:0,url:hit.url,header:Object.assign({},hit.header||PLAY_HEADERS)};
+ const yd=yidongShare(raw);if(yd){try{const result=await ydPlay(yd);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return result}catch(e){return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'移动云盘解析失败：'+txt(e&&e.message||e)}}}
  const share=panShare(raw);
  if(share){try{const result=await panSharePlay(share);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return result}catch(e){return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:(share.kind==='uc'?'UC':'夸克')+'解析失败：'+txt(e&&e.message||e)}}}
  const host=hostOf(raw);

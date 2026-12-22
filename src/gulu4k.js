@@ -11,6 +11,11 @@ const API_HEADERS={'User-Agent':'okhttp/4.12.0','Accept-Encoding':'identity'};
 const PLAY_HEADERS={'User-Agent':'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36','Accept':'*/*'};
 let classCache={at:0,value:[]}, playCache=new Map(), detailCache=new Map(), panSearchCache=new Map(), panSearchState={endpoint:'',status:'idle',count:0,error:'',unsupported:{}};
 let lastPlayState={provider:'',status:'idle',error:'',at:0};
+function cachePlay(key,result){
+ playCache.set(key,{at:Date.now(),url:result.url,header:result.header});
+ while(playCache.size>200)playCache.delete(playCache.keys().next().value);
+ return result;
+}
 function playFailure(provider,error){
  const message=txt(error&&error.message||error||'未知错误');
  lastPlayState={provider,status:'failed',error:message.slice(0,500),at:Date.now()};
@@ -469,9 +474,9 @@ async function lzPlay(share,file){
 
 async function play(id){
  let raw=txt(id);if(raw.startsWith(PREFIX))raw=raw.slice(PREFIX.length);
- if(!/^https?:\/\//i.test(raw))return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'播放地址为空或格式不正确'};
+ if(!/^https?:\/\//i.test(raw)){lastPlayState={provider:'输入校验',status:'failed',error:'播放地址为空或格式不正确',at:Date.now()};return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'播放地址为空或格式不正确'}}
  const hit=playCache.get(raw);if(hit&&Date.now()-hit.at<300000){lastPlayState={provider:'cache',status:'ok',error:'',at:Date.now()};return {parse:0,url:hit.url,header:Object.assign({},hit.header||PLAY_HEADERS)}}lastPlayState={provider:'',status:'requesting',error:'',at:Date.now()};
- const lz=lanzouShare(raw);if(lz){try{const file=await lzList(lz),result=await lzPlay(lz,file);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return playSuccess('蓝奏云',result)}catch(e){return playFailure('蓝奏云',e)}}
+ const lz=lanzouShare(raw);if(lz){try{const file=await lzList(lz),result=await lzPlay(lz,file);cachePlay(raw,result);return playSuccess('蓝奏云',result)}catch(e){return playFailure('蓝奏云',e)}}
  const fj=feijiShare(raw);if(fj){try{const files=await fjList(fj),file=files.find(x=>/\.(?:mp4|mkv|m4v|mov|ts|m3u8)$/i.test(x.name))||files[0],result=await fjPlay(fj,file);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return playSuccess('小飞机',result)}catch(e){return playFailure('小飞机',e)}}
  const yd=yidongShare(raw);if(yd){try{const result=await ydPlay(yd);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return playSuccess('139移动云盘',result)}catch(e){return playFailure('139移动云盘',e)}}
  const share=panShare(raw);

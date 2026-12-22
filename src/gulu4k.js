@@ -9,7 +9,7 @@ const COMBOS=[[0,10],[1,12],[0,9],[1,9],[2,16],[0,8]];
 const PREFIX='k4:', DROP_WORDS=['无损音乐','音乐','专辑','MV'];
 const API_HEADERS={'User-Agent':'okhttp/4.12.0','Accept-Encoding':'identity'};
 const PLAY_HEADERS={'User-Agent':'Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 Chrome/120.0 Mobile Safari/537.36','Accept':'*/*'};
-let classCache={at:0,value:[]}, playCache=new Map(), detailCache=new Map(), panSearchCache=new Map();
+let classCache={at:0,value:[]}, playCache=new Map(), detailCache=new Map(), panSearchCache=new Map(), panSearchState={endpoint:'',status:'idle',count:0,error:''};
 const enc=v=>encodeURIComponent(String(v==null?'':v));
 const txt=v=>String(v==null?'':v).trim();
 const parseJson=v=>{try{if(typeof v!=='string')return v;const t=v.replace(/^\uFEFF/,'').trim().replace(/^\s*\)\]\}',?\s*/,'');return JSON.parse(t)}catch(_){return null}};
@@ -149,11 +149,12 @@ function panHtmlText(value){
 }
 async function builtinPanSearch(title){
  const configured=txt(globalThis.GL_PANSOU_API||globalThis.GL_PAN_SEARCH_API).trim();
- const bases=[configured||'https://pansou.252035.xyz'].filter(Boolean).map(x=>x.replace(/\/+$/,''));
+ const bases=(configured?configured.split(/[;,\s]+/):['https://pansou.252035.xyz']).filter(Boolean).map(x=>x.replace(/\/+$/,''));
+ panSearchState={endpoint:bases.join(','),status:'requesting',count:0,error:''};
  const replies=await Promise.all(bases.map(async base=>{
   try{
    const url=base+'/api/search?kw='+enc(title)+'&res=all&src=all&refresh=false';
-   const r=await http(url,{headers:{'Accept':'application/json','User-Agent':PLAY_HEADERS['User-Agent']},timeout:18000});
+   const r=await http(url,{headers:{'Accept':'application/json','User-Agent':PLAY_HEADERS['User-Agent']},timeout:10000});
    if(r.status<200||r.status>=300)return {base,data:null,status:r.status};
    return {base,data:r.json(),status:r.status};
   }catch(e){return {base,data:null,error:txt(e&&e.message||e)};}
@@ -179,12 +180,19 @@ async function builtinPanSearch(title){
    for(const link of links)push(Object.assign({note:item.title||item.content||title},link),link.type||'result');
   }
  }
- return out.slice(0,80);
+ panSearchState.count=out.length;panSearchState.status=out.length?'ok':(replies.some(x=>x.status===200)?'empty':'unavailable');panSearchState.error=replies.filter(x=>x.error).map(x=>x.error).join('; ').slice(0,300);return out.slice(0,80);
 }
 function panSearchRows(extra){
  if(Array.isArray(extra))return extra;
  if(!extra||typeof extra!=='object')return [];
- for(const k of ['groups','list','results','videos','items','data']){const v=extra[k];if(Array.isArray(v))return v;if(v&&typeof v==='object'&&Array.isArray(v.list))return v.list;}
+ const root=asObject(extra.data)||extra;
+ const out=[];
+ const merged=asObject(root.merged_by_type)||{};
+ for(const [type,bucket] of Object.entries(merged))if(Array.isArray(bucket))for(const item of bucket)if(item)out.push(Object.assign({site_id:'PanSou-'+type,site_name:'PanSou-'+type},item));
+ const results=Array.isArray(root.results)?root.results:[];
+ for(const item of results)if(item){const links=Array.isArray(item.links)?item.links:[];for(const link of links)if(link)out.push(Object.assign({vod_name:item.title||item.content||'',site_id:'PanSou-'+txt(link.type),site_name:'PanSou-'+txt(link.type)},link));}
+ if(out.length)return out;
+ for(const k of ['groups','list','results','videos','items','data']){const v=root[k];if(Array.isArray(v))return v;if(v&&typeof v==='object'&&Array.isArray(v.list))return v.list;}
  return [];
 }
 async function searchPanGroups(name,limit,budget){
@@ -437,14 +445,14 @@ async function searchContent(wd,quick,pg){const page=pageNumber(pg),keyword=txt(
  if(typeof globalThis.GL_PAN_SEARCH_LIST==='function'){try{const extra=await globalThis.GL_PAN_SEARCH_LIST(txt(wd),{page,limit:18}),rows=Array.isArray(extra)?extra:(extra&&Array.isArray(extra.list)?extra.list:(extra&&Array.isArray(extra.results)?extra.results:[]));list.push(...rows.filter(x=>x&&(x.vod_id||x.id)).map(x=>({vod_id:'pan:'+txt(x.vod_id||x.id),vod_name:txt(x.vod_name||x.name||x.title),vod_pic:txt(x.vod_pic||x.pic||x.cover),vod_remarks:txt(x.vod_remarks||x.remarks||x.year)})));}catch(_){}}
  const seen=new Set(),merged=list.filter(x=>{const k=(x.vod_name+'|'+x.vod_id).toLowerCase();if(seen.has(k))return false;seen.add(k);return true});
  return Object.assign({list:merged},pageMeta(d,page,18,1))}
-async function init(ext){classCache={at:0,value:[]};playCache.clear();detailCache.clear()}
+async function init(ext){classCache={at:0,value:[]};playCache.clear();detailCache.clear();panSearchCache.clear();panSearchState={endpoint:'',status:'idle',count:0,error:''}}
 async function home(filter){return homeContent(filter)}
 async function category(tid,pg,filter,extend){return categoryContent(tid,pg)}
 async function search(wd,quick,pg){return searchContent(wd,quick,pg)}
 async function lazy(flag,id){return play(id)}
 async function proxy(params){return [200,'text/plain','text/plain',{},'']}
 const spider={init,home,homeContent,homeVideoContent,category,categoryContent,detail,search,searchContent,play,lazy,proxy,getName:()=> '4K专区',
- async diagnose(){const result={runtime:{req:typeof globalThis.req,request:typeof globalThis.request,fetch:typeof fetch,crypto:!!(globalThis.crypto&&globalThis.crypto.subtle),textEncoder:typeof TextEncoder,manualRedirectHeaders:typeof globalThis.req==='function'||typeof globalThis.request==='function'},panSearch:{detail:typeof globalThis.GL_PAN_SEARCH,detailExpand:typeof globalThis.GL_PAN_DETAIL==='function'||typeof globalThis.GL_PAN_DETAIL_CONTENT==='function',list:typeof globalThis.GL_PAN_SEARCH_LIST,cache:panSearchCache.size},cms:[],classCount:0};for(const host of CMS_HOSTS){try{const q=await http(host+'/api.php/app/nav?token=',{headers:API_HEADERS,timeout:8000});result.cms.push({host,status:q.status,valid:!!q.json()});}catch(e){result.cms.push({host,error:String(e)})}}try{result.classCount=(await classes()).length}catch(e){result.classError=String(e)}return result;}
+ async diagnose(){const result={runtime:{req:typeof globalThis.req,request:typeof globalThis.request,fetch:typeof fetch,crypto:!!(globalThis.crypto&&globalThis.crypto.subtle),textEncoder:typeof TextEncoder,manualRedirectHeaders:typeof globalThis.req==='function'||typeof globalThis.request==='function'},panSearch:{mode:typeof globalThis.GL_PAN_SEARCH==='function'?'external-hook':typeof globalThis.GL_PAN_SEARCH_LIST==='function'?'external-list':'builtin-PanSou',endpoint:txt(globalThis.GL_PANSOU_API||globalThis.GL_PAN_SEARCH_API||'https://pansou.252035.xyz'),status:panSearchState.status,lastCount:panSearchState.count,lastError:panSearchState.error,cache:panSearchCache.size},cms:[],classCount:0};for(const host of CMS_HOSTS){try{const q=await http(host+'/api.php/app/nav?token=',{headers:API_HEADERS,timeout:8000});result.cms.push({host,status:q.status,valid:!!q.json()});}catch(e){result.cms.push({host,error:String(e)})}}try{result.classCount=(await classes()).length}catch(e){result.classError=String(e)}return result;}
 };
 if(typeof module!=='undefined'&&module.exports)module.exports=spider;
 if(typeof globalThis!=='undefined')globalThis.GL_GULU4K=spider;

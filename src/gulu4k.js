@@ -110,7 +110,11 @@ function normalizePanGroup(g){
  if(!g)return null;
  const tuple=Array.isArray(g),name=txt(tuple?g[0]:(g.name||g.label||g.source||'网盘线路'));
  const source=tuple?g[1]:(Array.isArray(g.episodes)?g.episodes:Array.isArray(g.eps)?g.eps:(g.url||g.play_url||g.playUrl||g.link||g.value||''));
- const episodes=episodePairs(source).map(pair=>{const at=pair.indexOf('
+ const dollar=String.fromCharCode(36);
+ const episodes=episodePairs(source).map(pair=>{const at=pair.indexOf(dollar);if(at<0)return '';const label=pair.slice(0,at).trim()||'播放',raw=pair.slice(at+1).trim();if(!raw)return '';return label+dollar+(raw.startsWith(PREFIX)?raw:PREFIX+raw)}).filter(x=>x.includes(dollar)&&!x.endsWith(dollar));
+ return episodes.length?{name:name||'网盘线路',episodes}:null;
+}
+async function detail(id){
  const raw=txt(id).replace(/^k4:/,''),hit=detailCache.get(raw);
  if(hit&&Date.now()-hit.at<(hit.ttl||300000))return {list:[Object.assign({},hit.vod)]};
  const m=await meta(raw);if(!m.vod)return {list:[]};

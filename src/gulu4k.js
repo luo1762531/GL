@@ -18,7 +18,7 @@ const unwrap=o=>{let x=asObject(o);for(let i=0;i<12&&x;i++){const n=asObject(x.d
 const getList=o=>{const roots=[o,unwrap(o),o&&o.data,o&&o.result,o&&o.response,o&&o.data&&o.data.data,o&&o.result&&o.result.data];for(const x of roots){const v=typeof x==='string'?parseJson(x):x;if(Array.isArray(v))return v;if(v&&typeof v==='object'){for(const k of ['list','vod_list','videos','items','rows','data_list','vodList','result_list','type_list','class','category_list','types','vods','records','category','video_list']){const a=typeof v[k]==='string'?parseJson(v[k]):v[k];if(Array.isArray(a))return a;}}}return [];}
 const pageMeta=(d,page,limit,fallback)=>{const roots=[asObject(d),unwrap(d),asObject(d&&d.data),asObject(d&&d.pagination),asObject(d&&d.page),asObject(d&&d.data&&d.data.pagination),asObject(d&&d.data&&d.data.page_info),asObject(d&&d.data&&d.data.page),asObject(d&&d.data&&d.data.data),asObject(d&&d.data&&d.data.pageInfo),asObject(d&&d.data&&d.data.pagination_info)];let x={};for(const r of roots)if(r&&typeof r==='object'&&!Array.isArray(r))x=Object.assign(x,r);const total=parseInt(x.total??x.total_count??x.count??x.totalHits??x.total_hits??x.recordcount??x.totalNum,10)||0,pages=parseInt(x.pagecount??x.page_count??x.last_page??x.total_pages??x.totalPages??x.totalPage??x.total_page??x.totalpage??x.page_total??x.pageCount??x.page_count_total,10)||0;return {page:parseInt(x.page||x.current_page,10)||page,pagecount:pages||(total?Math.max(1,Math.ceil(total/limit)):(fallback||1)),limit:parseInt(x.limit||x.page_size||x.per_page||x.pageSize,10)||limit,total};};
 const uniqueEpisodes=eps=>{const seen=new Set();return eps.filter(e=>{const k=txt(e).toLowerCase();if(!k||seen.has(k))return false;seen.add(k);return true})};
-const uniqueGroups=groups=>{const seen=new Set();return groups.filter(g=>{if(!g||!Array.isArray(g.episodes))return false;g.episodes=uniqueEpisodes(g.episodes);const k=txt(g.name).toLowerCase()+'|'+g.episodes.join('|');if(!g.episodes.length||seen.has(k))return false;seen.add(k);return true})};
+const uniqueGroups=groups=>{const seen=new Set(),urls=new Set();return groups.filter(g=>{if(!g||!Array.isArray(g.episodes))return false;g.episodes=uniqueEpisodes(g.episodes).filter(e=>{const p=e.indexOf('$'),u=p>=0?e.slice(p+1).replace(/^k4:/,''):'';if(!u||urls.has(u))return false;urls.add(u);return true});const k=txt(g.name).toLowerCase()+'|'+g.episodes.join('|');if(!g.episodes.length||seen.has(k))return false;seen.add(k);return true})};
 async function http(url,options){
  options=options||{}; const headers=Object.assign({},options.headers||{}), timeout=Math.max(1000,Math.min(60000,Number(options.timeout)||12000)), method=txt(options.method||'GET').toUpperCase();
  if(typeof globalThis.req==='function'){
@@ -168,9 +168,7 @@ async function detail(id){
  if(hit&&Date.now()-hit.at<(hit.ttl||300000))return {list:[Object.assign({},hit.vod)]};
  const m=await meta(raw);if(!m.vod)return {list:[]};
  const v=Object.assign({},m.vod);let groups=m.groups.slice();
- if(typeof globalThis.GL_PAN_SEARCH==='function'){
-  try{const extra=await globalThis.GL_PAN_SEARCH(txt(v.vod_name),{limit:3,budget:4500}),rows=Array.isArray(extra)?extra:(extra&&Array.isArray(extra.groups)?extra.groups:(extra&&Array.isArray(extra.list)?extra.list:(extra&&Array.isArray(extra.results)?extra.results:[])));groups=groups.concat(rows.map(normalizePanGroup).filter(Boolean));}catch(_){}
- }
+ const panGroups=await searchPanGroups(v.vod_name,3,4500);groups=groups.concat(panGroups);
  groups=uniqueGroups(groups);
  v.vod_play_from=groups.map(g=>g.name).join('$$$');
  v.vod_play_url=groups.map(g=>g.episodes.join('#')).join('$$$');
@@ -405,7 +403,7 @@ async function search(wd,quick,pg){return searchContent(wd,quick,pg)}
 async function lazy(flag,id){return play(id)}
 async function proxy(params){return [200,'text/plain','text/plain',{},'']}
 const spider={init,home,homeContent,homeVideoContent,category,categoryContent,detail,search,searchContent,play,lazy,proxy,getName:()=> '4K专区',
- async diagnose(){const result={runtime:{req:typeof globalThis.req,request:typeof globalThis.request,fetch:typeof fetch,crypto:!!(globalThis.crypto&&globalThis.crypto.subtle),textEncoder:typeof TextEncoder,manualRedirectHeaders:typeof globalThis.req==='function'||typeof globalThis.request==='function'},panSearch:{detail:typeof globalThis.GL_PAN_SEARCH,list:typeof globalThis.GL_PAN_SEARCH_LIST},cms:[],classCount:0};for(const host of CMS_HOSTS){try{const q=await http(host+'/api.php/app/nav?token=',{headers:API_HEADERS,timeout:8000});result.cms.push({host,status:q.status,valid:!!q.json()});}catch(e){result.cms.push({host,error:String(e)})}}try{result.classCount=(await classes()).length}catch(e){result.classError=String(e)}return result;}
+ async diagnose(){const result={runtime:{req:typeof globalThis.req,request:typeof globalThis.request,fetch:typeof fetch,crypto:!!(globalThis.crypto&&globalThis.crypto.subtle),textEncoder:typeof TextEncoder,manualRedirectHeaders:typeof globalThis.req==='function'||typeof globalThis.request==='function'},panSearch:{detail:typeof globalThis.GL_PAN_SEARCH,detailExpand:typeof globalThis.GL_PAN_DETAIL==='function'||typeof globalThis.GL_PAN_DETAIL_CONTENT==='function',list:typeof globalThis.GL_PAN_SEARCH_LIST,cache:panSearchCache.size},cms:[],classCount:0};for(const host of CMS_HOSTS){try{const q=await http(host+'/api.php/app/nav?token=',{headers:API_HEADERS,timeout:8000});result.cms.push({host,status:q.status,valid:!!q.json()});}catch(e){result.cms.push({host,error:String(e)})}}try{result.classCount=(await classes()).length}catch(e){result.classError=String(e)}return result;}
 };
 if(typeof module!=='undefined'&&module.exports)module.exports=spider;
 if(typeof globalThis!=='undefined')globalThis.GL_GULU4K=spider;

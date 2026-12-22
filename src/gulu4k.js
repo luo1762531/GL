@@ -45,7 +45,7 @@ async function api(path,params){
  const q=Object.keys(params||{}).filter(k=>params[k]!=null&&txt(params[k])!=='').map(k=>enc(k)+'='+enc(params[k])).join('&');
  for(const host of CMS_HOSTS){try{
   const r=await http(host+'/api.php/app/'+path+(q?'?'+q:''),{headers:API_HEADERS,timeout:12000});
-  if(r.status!==200)continue; const d=r.json();
+  if(r.status<200||r.status>=300)continue; const d=r.json();
   if(typeof d==='string')d=parseJson(d);if(!d||typeof d!=='object'||Array.isArray(d))continue;
   if(d.code!=null&&!['1','200','0'].includes(String(d.code)))continue;if(d.success===false||d.status===false)continue;return d;
  }catch(_){}}
@@ -58,7 +58,7 @@ async function classes(){
   if(!id||!name||seen.has(id)||DROP_WORDS.some(w=>name.includes(w))||(/^[\u2460-\u2473\s]+$/.test(name)&&name.length<=2))continue;
   seen.add(id);out.push({type_id:'k4_'+id,type_name:name});if(out.length>=30)break;
  }
- classCache={at:Date.now(),value:out.length?out:[{type_id:'k4_1',type_name:'最新电影'}]};return classCache.value;
+ classCache={at:Date.now(),value:out};return classCache.value;
 }
 function vodItem(it){it=asObject(it.vod)||asObject(it.video)||asObject(it.info)||it;const id=txt(it.vod_id||it.vodId||it.id||it.video_id||it.videoId||it.content_id);return Object.assign({},it,{vod_id:id.startsWith(PREFIX)?id:PREFIX+id,vod_name:txt(it.vod_name||it.vodName||it.name||it.title||it.video_name),vod_pic:txt(it.vod_pic||it.vodPic||it.pic||it.cover||it.poster||it.image||it.thumb),vod_remarks:txt(it.vod_remarks||it.vodRemarks||it.remarks||it.year||it.state||it.update_time||it.actor)})}
 const validVodItems=d=>getList(d).filter(x=>x&&typeof x==='object'&&!Array.isArray(x)).map(vodItem).filter(x=>txt(x.vod_id).replace(/^k4:/,''));
@@ -66,9 +66,9 @@ const pageNumber=v=>{const n=parseInt(v,10);return Number.isFinite(n)&&n>0?n:1};
 function hostOf(url){const m=txt(url).match(/^https?:\/\/([^/?#]+)/i);return m?m[1].replace(/:\d+$/,'').replace(/^.*@/,'').toLowerCase():''}
 function is4k(url){const h=hostOf(url);return /^(?:ym4kjx|hd4kjx|sd4kjx|mm4kjx|mv4kjx|vk4kjx)\.lyyyt(?:v|w)\.cn$/.test(h)||/(?:^|\.)(?:cmecloud\.cn|pan\.wo\.cn|telecomjs\.com|189\.cn|yuntong\.pan|wo\.cn)$/.test(h)}
 function b64(s){if(typeof atob==='function')return Uint8Array.from(atob(s),c=>c.charCodeAt(0));if(typeof Buffer!=='undefined')return new Uint8Array(Buffer.from(s,'base64'));const abc='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',v=String(s).replace(/[^A-Za-z0-9+/]/g,''),out=[];let bits=0,buf=0;for(const c of v){const n=abc.indexOf(c);if(n<0)continue;buf=(buf<<6)|n;bits+=6;if(bits>=8){bits-=8;out.push((buf>>bits)&255)}}return Uint8Array.from(out)}
+function extractPlayUrl(value,depth){if(depth>6||value==null)return '';if(typeof value==='string'){const p=parseJson(value);if(p!==null&&p!==value)return extractPlayUrl(p,depth+1);const t=txt(value);return t.indexOf('http://')===0||t.indexOf('https://')===0?t:'';}if(Array.isArray(value)){for(const x of value){const u=extractPlayUrl(x,depth+1);if(u)return u;}return '';}if(typeof value==='object'){for(const k of ['url','playUrl','play_url','fileUrl','file_url','urlWithPlayer','url_with_player','data','result','response','payload']){const u=extractPlayUrl(value[k],depth+1);if(u)return u;}}return '';}
 async function decodeResolve(body){
- let s=txt(body);if(!s)return '';
- if(s[0]==='{'||s[0]==='"'){const o=parseJson(s);s=txt(typeof o==='string'?o:o&&(o.url||o.playUrl||o.play_url||o.data&&(o.data.url||o.data.playUrl||o.data.play_url)||o.result&&(o.result.url||o.result.playUrl||o.result.play_url)||o.response&&(o.response.url||o.response.playUrl||o.response.play_url)))}
+ let s=extractPlayUrl(body,0);if(!s)return '';
  if(!/^https?:\/\//i.test(s))return '';
  const pre='https://baidu.con/';if(!s.startsWith(pre))return s;
  const rest=s.slice(pre.length);if(rest.length<=16)return '';if(typeof globalThis.GL_AES_CBC_DECRYPT==='function'){try{const decoded=txt(await globalThis.GL_AES_CBC_DECRYPT(rest.slice(0,16),rest.slice(16)));return /^https?:\/\//i.test(decoded)?decoded:''}catch(_){return ''}}if(!globalThis.crypto||!globalThis.crypto.subtle)return '';
@@ -85,14 +85,14 @@ async function decodeResolve(body){
 async function resolve4k(raw){
  raw=txt(raw).replace(/(lyyyt(?:v|w)\.cn\/d\/file\/)[0-9a-f]{0,32}([0-9a-f]{32})(?=\/|$|\?)/i,'$1$2');
  for(const [hi,pid] of COMBOS){const url='http://'+PARSE_HOSTS[hi]+'/api/index?appid=10001&videoUrl='+enc(raw)+'&parsesId='+pid;
-  for(let n=0;n<2;n++){try{if(n)await new Promise(r=>setTimeout(r,300));const r=await http(url,{headers:API_HEADERS,timeout:25000});if(r.status!==200)continue;const got=await decodeResolve(r.text);if(got)return got}catch(_){}}
+  for(let n=0;n<2;n++){try{if(n)await new Promise(r=>setTimeout(r,300));const r=await http(url,{headers:API_HEADERS,timeout:25000});if(r.status<200||r.status>=300)continue;const got=await decodeResolve(r.text);if(got)return got}catch(_){}}
  }return '';
 }
 async function meta(vid){
  const d=await api('video_detail',{id:txt(vid)}),root=unwrap(d),item=root&&(asObject(root.vod)||asObject(root.video)||asObject(root.detail)||asObject(root.vod_info)||asObject(root.videoInfo)||asObject(root.item)||asObject(root.info)||root);
  if(!item||typeof item!=='object'||Array.isArray(item))return {vod:null,groups:[]};
  const vod=Object.assign({},item);delete vod.vod_url_with_player;let sources=[];const playerData=typeof item.vod_url_with_player==='string'?parseJson(item.vod_url_with_player):item.vod_url_with_player;
- if(Array.isArray(playerData))sources=playerData.filter(p=>p&&(p.url||p.play_url||p.playUrl||p.value||p.list||p.urls||p.episodes)).map(p=>[txt(p.name||p.code||p.from||p.flag||p.player||p.source_name),p.url||p.play_url||p.playUrl||p.value||p.list||p.urls||p.episodes]);else if(playerData&&typeof playerData==='object')sources=Object.entries(playerData).map(([k,v])=>[k,typeof v==='string'||Array.isArray(v)?v:(v&&(v.url||v.play_url||v.playUrl||v.value||v.list||v.urls)||'')]);
+ if(Array.isArray(playerData))sources=playerData.filter(p=>p&&(p.url||p.play_url||p.playUrl||p.fileUrl||p.file_url||p.url_with_player||p.urlWithPlayer||p.value||p.list||p.urls||p.episodes)).map(p=>[txt(p.name||p.code||p.from||p.flag||p.player||p.source_name),p.url||p.play_url||p.playUrl||p.value||p.list||p.urls||p.episodes]);else if(playerData&&typeof playerData==='object')sources=Object.entries(playerData).map(([k,v])=>[k,typeof v==='string'||Array.isArray(v)?v:(v&&(v.url||v.play_url||v.playUrl||v.value||v.list||v.urls)||'')]);
  if(!sources.length){const fs=txt(vod.vod_play_from||vod.play_from||vod.from).split('$$$'),raw=vod.vod_play_url||vod.play_url||vod.urls||'',gs=Array.isArray(raw)?raw.map(x=>typeof x==='string'?x:txt(x&&(x.url||x.play_url||x.value))):txt(raw).split('$$$');sources=gs.map((g,i)=>[fs[i]||('线路'+(i+1)),g])}
  const groups=[];
  for(const [label,group] of sources){const pairs=(Array.isArray(group)?group.map(x=>typeof x==='string'?x:txt(x&&(x.name||x.title||x.episode||x.file_name||'播放')+'$'+(x.url||x.play_url||x.playUrl||x.link||x.value||x.url_with_player||''))):(group&&typeof group==='object'?Object.entries(group).map(([n,u])=>txt(n)+'$'+txt(typeof u==='string'?u:u&&(u.url||u.play_url||u.playUrl||u.link||u.value||u.url_with_player||''))):txt(group).split(/[#\r\n]+/))).map(txt).filter(p=>p.includes('$')),eps=[];

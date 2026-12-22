@@ -5,7 +5,7 @@
       "key": "gulu4k",
       "name": "咕噜4K",
       "type": 3,
-      "api": "https://raw.githubusercontent.com/luo1762531/GL/main/src/gulu4k.js",
+      "api": "https://raw.githubusercontent.com/luo1762531/GL/main/src/gulu4k.py",
       "searchable": 1,
       "quickSearch": 1,
       "filterable": 1

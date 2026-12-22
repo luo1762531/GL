@@ -148,54 +148,38 @@ function panHtmlText(value){
  return txt(value).replace(/<[^>]*>/g,'').replace(/&amp;/g,'&').replace(/&nbsp;/g,' ').replace(/&#39;|&apos;/g,"'").replace(/&quot;/g,'"').replace(/&lt;/g,'<').replace(/&gt;/g,'>');
 }
 async function builtinPanSearch(title){
- const jobs=[
-  {id:'盘搜',kind:'pansou',url:'https://pansou.noisework.cn/api/search?kw='+enc(title)},
-  {id:'盘搜2',kind:'pansou',url:'https://so.252035.xyz/api/search?kw='+enc(title)},
-  {id:'盘搜3',kind:'pansou',url:'https://pan.ailinux.de/api/search?kw='+enc(title)},
-  {id:'趣盘',kind:'qupan',url:'https://b.funletu.com/search'},
-  {id:'即刻',kind:'jike',url:'https://api.uuuka.com/api/search?keyword='+enc(title)+'&limit=50'},
-  {id:'大盘搜',kind:'dapanso',url:'https://dapanso.com/search?keyword='+enc(title)+'&page=1'}
- ];
- const replies=await Promise.all(jobs.map(async job=>{
+ const configured=txt(globalThis.GL_PANSOU_API||globalThis.GL_PAN_SEARCH_API).trim();
+ const bases=[configured||'https://pansou.252035.xyz'].filter(Boolean).map(x=>x.replace(/\/+$/,''));
+ const replies=await Promise.all(bases.map(async base=>{
   try{
-   const opt=job.kind==='qupan'?{method:'POST',headers:{'Origin':'https://b.funletu.com','Referer':'https://b.funletu.com/search','Content-Type':'application/json; charset=utf-8'},body:JSON.stringify({keyword:title,categoryid:0,filetypeid:1,courseid:1,page:1,pageSize:15,sortBy:'sort',order:'desc',offset:0}),timeout:10000}:{timeout:10000};
-   const r=await http(job.url,opt);if(r.status<200||r.status>=300)return {job,data:null,text:''};
-   return {job,data:r.json(),text:r.text};
-  }catch(_){return {job,data:null,text:''};}
+   const url=base+'/api/search?kw='+enc(title)+'&res=all&src=all&refresh=false';
+   const r=await http(url,{headers:{'Accept':'application/json','User-Agent':PLAY_HEADERS['User-Agent']},timeout:18000});
+   if(r.status<200||r.status>=300)return {base,data:null,status:r.status};
+   return {base,data:r.json(),status:r.status};
+  }catch(e){return {base,data:null,error:txt(e&&e.message||e)};}
  }));
  const out=[],seen=new Set();
- const push=(job,url,name,remark,pwd)=>{
-  url=txt(url);name=panHtmlText(name);
+ const push=(item,kind)=>{
+  if(!item||typeof item!=='object')return;
+  const url=txt(item.url||item.share_url||item.source_link||item.link);
+  const name=txt(item.note||item.work_title||item.title||item.name||title);
   if(!url||!isPlayableShareUrl(url))return;
-  if(pwd&&!/[?&](?:pwd|passcode)=/i.test(url))url+=(url.includes('?')?'&':'?')+'pwd='+enc(pwd);
-  if(seen.has(url))return;seen.add(url);
-  out.push({vod_id:url,vod_name:name||title,vod_pic:'',vod_remarks:remark||job.id,site_id:job.id,site_name:job.id,share_url:url});
+  const pwd=txt(item.password||item.passcode||item.pwd||'');
+  const finalUrl=pwd&&!/[?&](?:pwd|passcode|password)=/i.test(url)?url+(url.includes('?')?'&':'?')+'pwd='+enc(pwd):url;
+  if(seen.has(finalUrl))return;seen.add(finalUrl);
+  out.push({vod_id:finalUrl,vod_name:name,vod_pic:'',vod_remarks:txt(item.source||item.datetime||kind||'PanSou'),site_id:'PanSou-'+txt(kind||'cloud'),site_name:'PanSou-'+txt(kind||'网盘'),share_url:finalUrl,password:pwd});
  };
- for(const result of replies){
-  const job=result.job,d=asObject(result.data)||{};
-  if(job.kind==='pansou'){
-   const merged=asObject(d.data)&&asObject(d.data.merged_by_type)||{};
-   for(const bucket of Object.values(merged)){
-    if(!Array.isArray(bucket))continue;
-    for(const item of bucket){if(!item)continue;push(job,item.url,item.note||item.title,job.id+'免登',item.password);}
-   }
-  }else if(job.kind==='qupan'){
-   if(Number(d.code)!==200)continue;
-   const items=asObject(d.data)&&d.data.list||[];
-   for(const item of items)if(item)push(job,item.url,item.title||item.name,item.updatetime||'');
-  }else if(job.kind==='jike'){
-   const items=asObject(d.data)&&d.data.items||[];
-   for(const item of items)if(item)push(job,item.source_link,(item.title||'').replace(/<\/?em>/g,''),item.update_time||'');
-  }else if(job.kind==='dapanso'&&result.text){
-   const cards=result.text.split(/<div class=["']item(?:\s|["'])/i).slice(1);
-   for(const card of cards){
-    const tm=card.match(/class=["']title["'][^>]*>([\s\S]*?)<\/a>/i),name=tm?panHtmlText(tm[1]).slice(0,60):title;
-    const links=card.match(/https?:\/\/(?:pan\.quark\.cn\/s\/[A-Za-z0-9]+|drive\.uc\.cn\/s\/[A-Za-z0-9]+)(?:\?[^\s"'<>]*)?/gi)||[];
-    for(const url of links)push(job,url,name,job.id+'免登');
-   }
+ for(const reply of replies){
+  const d=asObject(reply.data)||{},body=asObject(d.data)||d;
+  const merged=asObject(body.merged_by_type)||{};
+  for(const [type,bucket] of Object.entries(merged))if(Array.isArray(bucket))for(const item of bucket)push(item,type);
+  const results=Array.isArray(body.results)?body.results:[];
+  for(const item of results){
+   const links=Array.isArray(item&&item.links)?item.links:[];
+   for(const link of links)push(Object.assign({note:item.title||item.content||title},link),link.type||'result');
   }
  }
- return out.slice(0,60);
+ return out.slice(0,80);
 }
 function panSearchRows(extra){
  if(Array.isArray(extra))return extra;

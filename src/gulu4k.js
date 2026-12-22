@@ -312,13 +312,20 @@ async function ydCrypt(data,encrypt){
  return JSON.parse(utf8Text(out));
 }
 async function ydPost(path,payload){
- const body=await ydCrypt(payload,true);
- const r=await http(YD_BASE+path,{method:'POST',headers:YD_HEADERS,body,timeout:25000});
- if(r.status<200||r.status>=300)throw new Error('139接口HTTP '+r.status);
- let result;try{result=await ydCrypt(unb64bytes(txt(r.text)),false)}catch(e){throw new Error('139接口响应解密失败：'+txt(e&&e.message||e))}
- if(!result||typeof result!=='object')throw new Error('139接口返回格式异常');
- if(result.resultCode!=null&&String(result.resultCode)!=='0')throw new Error(txt(result.resultDesc||result.message||result.resultMsg||'139接口拒绝请求：'+result.resultCode));
- return result;
+ let last=null;
+ for(let attempt=0;attempt<3;attempt++){
+  try{
+   // 每次重试都重新生成随机 IV，避免重复使用同一密文封包。
+   const body=await ydCrypt(payload,true);
+   const r=await http(YD_BASE+path,{method:'POST',headers:YD_HEADERS,body,timeout:25000});
+   if(r.status<200||r.status>=300)throw new Error('139接口HTTP '+r.status);
+   let result;try{result=await ydCrypt(unb64bytes(txt(r.text)),false)}catch(e){throw new Error('139接口响应解密失败：'+txt(e&&e.message||e))}
+   if(!result||typeof result!=='object')throw new Error('139接口返回格式异常');
+   if(result.resultCode!=null&&String(result.resultCode)!=='0')throw new Error(txt(result.resultDesc||result.message||result.resultMsg||'139接口拒绝请求：'+result.resultCode));
+   return result;
+  }catch(e){last=e;if(attempt<2)await new Promise(resolve=>setTimeout(resolve,250*(attempt+1)));}
+ }
+ throw new Error(txt(last&&last.message||last||'139接口连续请求失败'));
 }
 function resolveRelativeUrl(base,path){const p=txt(path);if(/^https?:\/\//i.test(p))return p;const m=txt(base).match(/^(https?:\/\/[^/]+)/i);if(!m)return p;const origin=m[1];if(p.startsWith('/'))return origin+p;const clean=txt(base).split('?')[0],dir=clean.slice(0,clean.lastIndexOf('/')+1);return dir+p;}
 async function ydPlay(share){
@@ -346,7 +353,7 @@ async function ydPlay(share){
  if(/\.m3u8(?:$|\?)/i.test(url)){
   try{const m=await http(url,{headers:{'User-Agent':YD_HEADERS['User-Agent'],Referer:YD_HEADERS.Referer},timeout:12000});
    const lines=m.text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);let area=-1;
-   for(let n=0;n<lines.length;n++)if(lines[n].startsWith('#EXT-X-STREAM-INF')){const z=lines[n].match(/RESOLUTION=(\d+)x(\d+)/),a=z?Number(z[1])*Number(z[2]):0;if(lines[n+1]&&!lines[n+1].startsWith('#')&&a>area){area=a;best=resolveRelativeUrl(url,lines[n+1]);if(!lines[n+1].includes('?')&&url.includes('?'))best+='?'+url.split('?')[1];}}
+   for(let n=0;n<lines.length;n++)if(lines[n].startsWith('#EXT-X-STREAM-INF')){const z=lines[n].match(/RESOLUTION=(\d+)x(\d+)/),bw=lines[n].match(/BANDWIDTH=(\d+)/),a=z?Number(z[1])*Number(z[2]):(bw?Number(bw[1]):0);if(lines[n+1]&&!lines[n+1].startsWith('#')&&a>area){area=a;best=resolveRelativeUrl(url,lines[n+1]);if(!/[?&](?:sign|token|expires)=/i.test(best)&&url.includes('?'))best+=(best.includes('?')?'&':'?')+url.split('?').slice(1).join('?');}}
   }catch(_){}
  }
  return {parse:0,url:best,header:{'User-Agent':YD_HEADERS['User-Agent'],Referer:YD_HEADERS.Referer}};

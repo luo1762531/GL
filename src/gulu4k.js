@@ -125,8 +125,8 @@ function normalizePanGroup(g,fallback){
  const vod=asObject(g.vod)||asObject(g.video)||g;
  const froms=txt(vod.vod_play_from||vod.play_from||vod.from||'').split('$$$');
  const urls=vod.vod_play_url||vod.play_url||vod.urls||'';
- if(txt(vod.vod_play_from||vod.play_from||vod.from||'')||txt(urls).includes('$$$')||Array.isArray(urls)){
-  const parts=Array.isArray(urls)?urls:txt(urls).split('$$$');
+ if(txt(vod.vod_play_from||vod.play_from||vod.from||'')||txt(urls)||Array.isArray(urls)){
+  const parts=Array.isArray(urls)?urls:(urls&&typeof urls==='object'?[urls]:txt(urls).split('$$$'));
   const out=[];for(let i=0;i<parts.length;i++){const eps=episodePairs(parts[i]);if(eps.length)out.push(...normalizePanGroup({name:(froms[i]||'网盘').trim(),episodes:eps,site_name:g.site_name||g.site_id||g.site||''},fallback));}
   if(out.length)return out;
  }

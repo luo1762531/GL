@@ -1,0 +1,16 @@
+{
+  "spider": "",
+  "sites": [
+    {
+      "key": "gulu4k",
+      "name": "咕噜4K",
+      "type": 3,
+      "api": "https://raw.githubusercontent.com/luo1762531/GL/main/src/gulu4k.js",
+      "searchable": 1,
+      "quickSearch": 1,
+      "filterable": 1
+    }
+  ],
+  "parses": [],
+  "lives": []
+}

@@ -22,12 +22,12 @@ async function http(url,options){
  options=options||{}; const headers=Object.assign({},options.headers||{}), timeout=options.timeout||12000;
  if(typeof globalThis.req==='function'){
   const r=await globalThis.req(url,{method:options.method||'GET',headers,body:options.body,timeout});
-  const b=r&&(r.content!=null?r.content:r.body!=null?r.body:r.data);
-  return {status:Number(r&&(r.statusCode||r.status)||200),text:typeof b==='string'?b:JSON.stringify(b==null?'':b),json:()=>parseJson(b)};
+  const b=r&&(r.content!=null?r.content:r.body!=null?r.body:r.responseText!=null?r.responseText:r.data);
+  return {status:Number(r&&(r.statusCode||r.status_code||r.status_code||r.status)||200),text:typeof b==='string'?b:JSON.stringify(b==null?'':b),json:()=>parseJson(b)};
  }
  if(typeof globalThis.request==='function'){
   const r=await globalThis.request(url,{method:options.method||'GET',headers,body:options.body,timeout});
-  const b=r&&(r.content!=null?r.content:r.body!=null?r.body:r.data);
+  const b=r&&(r.content!=null?r.content:r.body!=null?r.body:r.responseText!=null?r.responseText:r.data);
   return {status:Number(r&&(r.statusCode||r.status)||200),text:typeof b==='string'?b:JSON.stringify(b==null?'':b),json:()=>parseJson(b)};
  }
  if(typeof fetch==='function'){
@@ -59,18 +59,19 @@ async function classes(){
 }
 function vodItem(it){const id=txt(it.vod_id||it.vodId||it.id||it.video_id||it.videoId);return Object.assign({},it,{vod_id:id.startsWith(PREFIX)?id:PREFIX+id,vod_name:txt(it.vod_name||it.vodName||it.name||it.title),vod_pic:txt(it.vod_pic||it.vodPic||it.pic||it.cover||it.poster),vod_remarks:txt(it.vod_remarks||it.vodRemarks||it.remarks||it.year||it.state)})}
 const pageNumber=v=>{const n=parseInt(v,10);return Number.isFinite(n)&&n>0?n:1};
-function is4k(url){try{const h=new URL(url).hostname.toLowerCase();return /^(?:ym4kjx|hd4kjx|sd4kjx|mm4kjx|mv4kjx|vk4kjx)\.lyyyt(?:v|w)\.cn$/.test(h)||/(?:^|\.)(?:cmecloud\.cn|pan\.wo\.cn|telecomjs\.com|189\.cn|yuntong\.pan|wo\.cn)$/.test(h)}catch(_){return false}}
-function b64(s){if(typeof atob==='function')return Uint8Array.from(atob(s),c=>c.charCodeAt(0));if(typeof Buffer!=='undefined')return new Uint8Array(Buffer.from(s,'base64'));throw Error('Base64 unsupported')}
+function hostOf(url){const m=txt(url).match(/^https?:\/\/([^/?#]+)/i);return m?m[1].replace(/:\d+$/,'').toLowerCase():''}
+function is4k(url){const h=hostOf(url);return /^(?:ym4kjx|hd4kjx|sd4kjx|mm4kjx|mv4kjx|vk4kjx)\.lyyyt(?:v|w)\.cn$/.test(h)||/(?:^|\.)(?:cmecloud\.cn|pan\.wo\.cn|telecomjs\.com|189\.cn|yuntong\.pan|wo\.cn)$/.test(h)}
+function b64(s){if(typeof atob==='function')return Uint8Array.from(atob(s),c=>c.charCodeAt(0));if(typeof Buffer!=='undefined')return new Uint8Array(Buffer.from(s,'base64'));const abc='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',v=String(s).replace(/[^A-Za-z0-9+/]/g,''),out=[];let bits=0,buf=0;for(const c of v){const n=abc.indexOf(c);if(n<0)continue;buf=(buf<<6)|n;bits+=6;if(bits>=8){bits-=8;out.push((buf>>bits)&255)}}return Uint8Array.from(out)}
 async function decodeResolve(body){
  let s=txt(body);if(!s)return '';
  if(s[0]==='{'){const o=parseJson(s);s=txt(o&&(o.url||o.playUrl||o.play_url||o.data&&(o.data.url||o.data.playUrl||o.data.play_url)||o.result&&(o.result.url||o.result.playUrl||o.result.play_url)||o.response&&(o.response.url||o.response.playUrl||o.response.play_url)))}
  if(!/^https?:\/\//i.test(s))return '';
  const pre='https://baidu.con/';if(!s.startsWith(pre))return s;
- const rest=s.slice(pre.length);if(rest.length<=16||!globalThis.crypto||!crypto.subtle)return '';
+ const rest=s.slice(pre.length);if(rest.length<=16)return '';if(typeof globalThis.GL_AES_CBC_DECRYPT==='function'){try{const decoded=txt(await globalThis.GL_AES_CBC_DECRYPT(rest.slice(0,16),rest.slice(16)));return /^https?:\/\//i.test(decoded)?decoded:''}catch(_){return ''}}if(!globalThis.crypto||!globalThis.crypto.subtle)return '';
  try{
   const key=new TextEncoder().encode(rest.slice(0,16));
   let encoded=rest.slice(16).replace(/\s/g,'').replace(/-/g,'+').replace(/_/g,'/');encoded+='='.repeat((4-encoded.length%4)%4);const cipher=b64(encoded);
-  const k=await crypto.subtle.importKey('raw',key,{name:'AES-CBC'},false,['decrypt']);
+  const k=await globalThis.globalThis.crypto.subtle.importKey('raw',key,{name:'AES-CBC'},false,['decrypt']);
   const plain=await crypto.subtle.decrypt({name:'AES-CBC',iv:key},k,cipher);
   // WebCrypto AES-CBC removes PKCS#7 padding automatically.
   const result=new TextDecoder().decode(new Uint8Array(plain)).trim();
@@ -100,7 +101,7 @@ async function meta(vid){
 }
 async function detail(id){
  const raw=txt(id).replace(/^k4:/,''),hit=detailCache.get(raw);
- if(hit&&Date.now()-hit.at<300000)return {list:[Object.assign({},hit.vod)]};
+ if(hit&&Date.now()-hit.at<(hit.ttl||300000))return {list:[Object.assign({},hit.vod)]};
  const m=await meta(raw);if(!m.vod)return {list:[]};
  const v=Object.assign({},m.vod);let groups=m.groups.slice();
  if(typeof globalThis.GL_PAN_SEARCH==='function'){
@@ -110,14 +111,14 @@ async function detail(id){
  v.vod_play_from=groups.map(g=>g.name).join('$$$');
  v.vod_play_url=groups.map(g=>g.episodes.join('#')).join('$$$');
  if(!groups.length)v.vod_content=(txt(v.vod_content)+'\\n⚠ 当前片源没有筛选出可用播放线路；分类结果不代表已有可播放地址。').trim();
- detailCache.set(raw,{at:Date.now(),vod:v});if(detailCache.size>80)detailCache.delete(detailCache.keys().next().value);
+ detailCache.set(raw,{at:Date.now(),ttl:groups.length?300000:20000,vod:v});if(detailCache.size>80)detailCache.delete(detailCache.keys().next().value);
  return {list:[v]};
 }
 async function play(id){
  let raw=txt(id);if(raw.startsWith(PREFIX))raw=raw.slice(PREFIX.length);
  if(!/^https?:\/\//i.test(raw))return {parse:0,url:'',header:PLAY_HEADERS};
  const hit=playCache.get(raw);if(hit&&Date.now()-hit.at<300000)return {parse:0,url:hit.url,header:PLAY_HEADERS};
- let host='';try{host=new URL(raw).hostname}catch(_){}
+ const host=hostOf(raw);
  let url=/(?:^|\.)(?:cmecloud\.cn|pan\.wo\.cn|telecomjs\.com|189\.cn|yuntong\.pan|wo\.cn)$/i.test(host)?raw:await resolve4k(raw);
  if(url){playCache.set(raw,{at:Date.now(),url});if(playCache.size>200)playCache.delete(playCache.keys().next().value)}
  return {parse:0,url:url||'',header:PLAY_HEADERS};
@@ -126,7 +127,7 @@ async function homeContent(){return {class:await classes(),filters:{}}}
 async function homeVideoContent(){const d=await api('video',{tid:'1',pg:'1',limit:'30'});return Object.assign({list:getList(d).filter(x=>x&&typeof x==='object').map(vodItem)},pageMeta(d,1,30,1))}
 async function categoryContent(tid,pg){const id=txt(tid&&typeof tid==='object'?(tid.type_id||tid.typeId||tid.id||tid.value):tid).replace(/^k4_/,'')||'1',page=pageNumber(pg),d=await api('video',{tid:id,pg:String(page),limit:'18'});return Object.assign({list:getList(d).filter(x=>x&&typeof x==='object').map(vodItem)},pageMeta(d,page,18,1))}
 async function searchContent(wd,quick,pg){const page=pageNumber(pg),d=await api('search',{text:txt(wd),pg:String(page)}),list=getList(d).filter(x=>x&&typeof x==='object').map(vodItem);
- if(typeof globalThis.GL_PAN_SEARCH_LIST==='function'){try{const extra=await globalThis.GL_PAN_SEARCH_LIST(txt(wd),{page,limit:18});if(Array.isArray(extra))list.push(...extra.filter(x=>x&&x.vod_id).map(x=>({vod_id:'pan:'+txt(x.vod_id),vod_name:txt(x.vod_name),vod_pic:txt(x.vod_pic),vod_remarks:txt(x.vod_remarks)})));}catch(_){}}
+ if(typeof globalThis.GL_PAN_SEARCH_LIST==='function'){try{const extra=await globalThis.GL_PAN_SEARCH_LIST(txt(wd),{page,limit:18}),rows=Array.isArray(extra)?extra:(extra&&Array.isArray(extra.list)?extra.list:(extra&&Array.isArray(extra.results)?extra.results:[]));list.push(...rows.filter(x=>x&&(x.vod_id||x.id)).map(x=>({vod_id:'pan:'+txt(x.vod_id||x.id),vod_name:txt(x.vod_name||x.name||x.title),vod_pic:txt(x.vod_pic||x.pic||x.cover),vod_remarks:txt(x.vod_remarks||x.remarks||x.year)})));}catch(_){}}
  const seen=new Set(),merged=list.filter(x=>{const k=(x.vod_name+'|'+x.vod_id).toLowerCase();if(seen.has(k))return false;seen.add(k);return true});
  return Object.assign({list:merged},pageMeta(d,page,18,1))}
 async function init(ext){classCache={at:0,value:[]};playCache.clear();detailCache.clear()}

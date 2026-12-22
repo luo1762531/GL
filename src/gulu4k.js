@@ -14,7 +14,7 @@ const enc=v=>encodeURIComponent(String(v==null?'':v));
 const txt=v=>String(v==null?'':v).trim();
 const parseJson=v=>{try{return typeof v==='string'?JSON.parse(v.replace(/^\uFEFF/, '').replace(/^\s*\)\]\}',?\s*/,'')):v}catch(_){return null}};
 const unwrap=o=>{let x=o;for(let i=0;i<12&&x&&typeof x==='object'&&!Array.isArray(x);i++){if(x.data&&typeof x.data==='object')x=x.data;else if(x.result&&typeof x.result==='object')x=x.result;else if(x.response&&typeof x.response==='object')x=x.response;else break;}return x;};
-const getList=o=>{const roots=[o,unwrap(o),o&&o.data,o&&o.result,o&&o.response,o&&o.data&&o.data.data,o&&o.result&&o.result.data];for(const x of roots){if(Array.isArray(x))return x;if(x&&typeof x==='object'){for(const k of ['list','vod_list','videos','items','rows','data_list','vodList','result_list','type_list','class','category_list'])if(Array.isArray(x[k]))return x[k];}}return [];};
+const getList=o=>{const roots=[o,unwrap(o),o&&o.data,o&&o.result,o&&o.response,o&&o.data&&o.data.data,o&&o.result&&o.result.data];for(const x of roots){const v=typeof x==='string'?parseJson(x):x;if(Array.isArray(v))return v;if(v&&typeof v==='object'){for(const k of ['list','vod_list','videos','items','rows','data_list','vodList','result_list','type_list','class','category_list']){const a=typeof v[k]==='string'?parseJson(v[k]):v[k];if(Array.isArray(a))return a;}}}return [];}
 const pageMeta=(d,page,limit,fallback)=>{const roots=[d,unwrap(d),d&&d.data,d&&d.pagination,d&&d.page,d&&d.data&&d.data.pagination,d&&d.data&&d.data.page_info,d&&d.data&&d.data.page,d&&d.data&&d.data.data,d&&d.data&&d.data.pageInfo,d&&d.data&&d.data.pagination_info];let x={};for(const r of roots)if(r&&typeof r==='object'&&!Array.isArray(r))x=Object.assign(x,r);const total=parseInt(x.total||x.total_count||x.count||x.totalHits||x.total_hits||x.recordcount,10)||0,pages=parseInt(x.pagecount||x.page_count||x.last_page||x.total_pages||x.totalPages||x.totalPage||x.total_page||x.totalpage,10)||0;return {page:parseInt(x.page||x.current_page,10)||page,pagecount:pages||(total?Math.max(1,Math.ceil(total/limit)):(fallback||1)),limit:parseInt(x.limit||x.page_size||x.per_page||x.pageSize,10)||limit,total};};
 const uniqueEpisodes=eps=>{const seen=new Set();return eps.filter(e=>{const k=txt(e).toLowerCase();if(!k||seen.has(k))return false;seen.add(k);return true})};
 const uniqueGroups=groups=>{const seen=new Set();return groups.filter(g=>{if(!g||!Array.isArray(g.episodes))return false;g.episodes=uniqueEpisodes(g.episodes);const k=txt(g.name).toLowerCase()+'|'+g.episodes.join('|');if(!g.episodes.length||seen.has(k))return false;seen.add(k);return true})};
@@ -22,13 +22,15 @@ async function http(url,options){
  options=options||{}; const headers=Object.assign({},options.headers||{}), timeout=options.timeout||12000;
  if(typeof globalThis.req==='function'){
   const r=await globalThis.req(url,{method:options.method||'GET',headers,body:options.body,timeout});
-  const b=r&&(r.content!=null?r.content:r.body!=null?r.body:r.responseText!=null?r.responseText:r.data);
-  return {status:Number(r&&(r.statusCode||r.status_code||r.status)||200),text:typeof b==='string'?b:JSON.stringify(b==null?'':b),json:()=>parseJson(b)};
+  const b=typeof r==='string'?r:(r&&(r.content!=null?r.content:r.body!=null?r.body:r.responseText!=null?r.responseText:r.data));
+  const st=r&&typeof r==='object'?(r.statusCode??r.status_code??r.status??200):200;
+  return {status:Number(st),text:typeof b==='string'?b:JSON.stringify(b==null?'':b),json:()=>parseJson(b)};
  }
  if(typeof globalThis.request==='function'){
   const r=await globalThis.request(url,{method:options.method||'GET',headers,body:options.body,timeout});
-  const b=r&&(r.content!=null?r.content:r.body!=null?r.body:r.responseText!=null?r.responseText:r.data);
-  return {status:Number(r&&(r.statusCode||r.status_code||r.status)||200),text:typeof b==='string'?b:JSON.stringify(b==null?'':b),json:()=>parseJson(b)};
+  const b=typeof r==='string'?r:(r&&(r.content!=null?r.content:r.body!=null?r.body:r.responseText!=null?r.responseText:r.data));
+  const st=r&&typeof r==='object'?(r.statusCode??r.status_code??r.status??200):200;
+  return {status:Number(st),text:typeof b==='string'?b:JSON.stringify(b==null?'':b),json:()=>parseJson(b)};
  }
  if(typeof fetch==='function'){
   const ctl=typeof AbortController!=='undefined'?new AbortController():null;
@@ -58,6 +60,7 @@ async function classes(){
  classCache={at:Date.now(),value:out.length?out:[{type_id:'k4_1',type_name:'最新电影'}]};return classCache.value;
 }
 function vodItem(it){const id=txt(it.vod_id||it.vodId||it.id||it.video_id||it.videoId);return Object.assign({},it,{vod_id:id.startsWith(PREFIX)?id:PREFIX+id,vod_name:txt(it.vod_name||it.vodName||it.name||it.title),vod_pic:txt(it.vod_pic||it.vodPic||it.pic||it.cover||it.poster),vod_remarks:txt(it.vod_remarks||it.vodRemarks||it.remarks||it.year||it.state)})}
+const validVodItems=d=>getList(d).filter(x=>x&&typeof x==='object'&&!Array.isArray(x)&&txt(x.vod_id||x.vodId||x.id||x.video_id||x.videoId)).map(vodItem);
 const pageNumber=v=>{const n=parseInt(v,10);return Number.isFinite(n)&&n>0?n:1};
 function hostOf(url){const m=txt(url).match(/^https?:\/\/([^/?#]+)/i);return m?m[1].replace(/:\d+$/,'').replace(/^.*@/,'').toLowerCase():''}
 function is4k(url){const h=hostOf(url);return /^(?:ym4kjx|hd4kjx|sd4kjx|mm4kjx|mv4kjx|vk4kjx)\.lyyyt(?:v|w)\.cn$/.test(h)||/(?:^|\.)(?:cmecloud\.cn|pan\.wo\.cn|telecomjs\.com|189\.cn|yuntong\.pan|wo\.cn)$/.test(h)}
@@ -91,7 +94,7 @@ async function meta(vid){
  if(Array.isArray(item.vod_url_with_player))sources=item.vod_url_with_player.filter(p=>p&&(p.url||p.play_url||p.playUrl||p.value)).map(p=>[txt(p.name||p.code||p.from||p.flag),String(p.url||p.play_url||p.playUrl||p.value||p.link)]);else if(item.vod_url_with_player&&typeof item.vod_url_with_player==='object')sources=Object.entries(item.vod_url_with_player).map(([k,v])=>[k,typeof v==='string'?v:(v&&(v.url||v.play_url||v.playUrl||v.value)||'')]);
  if(!sources.length){const fs=txt(vod.vod_play_from||vod.play_from||vod.from).split('$$$'),raw=vod.vod_play_url||vod.play_url||vod.urls||'',gs=Array.isArray(raw)?raw.map(x=>typeof x==='string'?x:txt(x&&(x.url||x.play_url||x.value))):txt(raw).split('$$$');sources=gs.map((g,i)=>[fs[i]||('线路'+(i+1)),g])}
  const groups=[];
- for(const [label,group] of sources){const pairs=(Array.isArray(group)?group.map(x=>typeof x==='string'?x:txt(x&&(x.name||x.title||'播放')+'$'+(x.url||x.play_url||x.link||''))):txt(group).split(/[#\r\n]+/)).map(txt).filter(p=>p.includes('$')),eps=[];
+ for(const [label,group] of sources){const pairs=(Array.isArray(group)?group.map(x=>typeof x==='string'?x:txt(x&&(x.name||x.title||'播放')+'$'+(x.url||x.play_url||x.playUrl||x.link||x.value||''))):(group&&typeof group==='object'?Object.entries(group).map(([n,u])=>txt(n)+'$'+txt(typeof u==='string'?u:u&&(u.url||u.play_url||u.playUrl||u.link||u.value||''))):txt(group).split(/[#\r\n]+/))).map(txt).filter(p=>p.includes('$')),eps=[];
   for(const p of pairs){const i=p.indexOf('$'),name=p.slice(0,i).trim(),url=p.slice(i+1).trim();if(url&&is4k(url))eps.push(name+'$'+PREFIX+url)}
   if(!eps.length||(pairs.length>1&&eps.length===1))continue;
   let name=label.replace(/[$#]/g,' ').trim()||'高码云';if(!/4k/i.test(name))name='4K·'+name;
@@ -105,7 +108,7 @@ async function detail(id){
  const m=await meta(raw);if(!m.vod)return {list:[]};
  const v=Object.assign({},m.vod);let groups=m.groups.slice();
  if(typeof globalThis.GL_PAN_SEARCH==='function'){
-  try{const extra=await globalThis.GL_PAN_SEARCH(txt(v.vod_name),{limit:3,budget:4500}),rows=Array.isArray(extra)?extra:(extra&&Array.isArray(extra.groups)?extra.groups:(extra&&Array.isArray(extra.list)?extra.list:(extra&&Array.isArray(extra.results)?extra.results:[])));groups=groups.concat(rows.filter(g=>g).map(g=>({name:txt(g.name||g.label||g.source||'网盘线路'),episodes:(Array.isArray(g.episodes)?g.episodes:Array.isArray(g.eps)?g.eps:[]).map(e=>typeof e==='string'?txt(e):txt(e&&e.name||'播放')+'$'+txt(e&&(e.url||e.play_url||e.link))).filter(e=>e.includes('$')&&!e.endsWith('$none'))})));}catch(_){}
+  try{const extra=await globalThis.GL_PAN_SEARCH(txt(v.vod_name),{limit:3,budget:4500}),rows=Array.isArray(extra)?extra:(extra&&Array.isArray(extra.groups)?extra.groups:(extra&&Array.isArray(extra.list)?extra.list:(extra&&Array.isArray(extra.results)?extra.results:[])));groups=groups.concat(rows.filter(g=>g).map(g=>({name:txt(g.name||g.label||g.source||'网盘线路'),episodes:(Array.isArray(g.episodes)?g.episodes:Array.isArray(g.eps)?g.eps:[]).map(e=>typeof e==='string'?txt(e):txt(e&&e.name||'播放')+'$'+txt(e&&(e.url||e.play_url||e.playUrl||e.link||e.value))).filter(e=>e.includes('$')&&!e.endsWith('$none'))})));}catch(_){}
  }
  groups=uniqueGroups(groups);
  v.vod_play_from=groups.map(g=>g.name).join('$$$');
@@ -124,9 +127,9 @@ async function play(id){
  return {parse:0,url:url||'',header:PLAY_HEADERS};
 }
 async function homeContent(){return {class:await classes(),filters:{}}}
-async function homeVideoContent(){const d=await api('video',{tid:'1',pg:'1',limit:'30'});return Object.assign({list:getList(d).filter(x=>x&&typeof x==='object').map(vodItem)},pageMeta(d,1,30,1))}
-async function categoryContent(tid,pg){const id=txt(tid&&typeof tid==='object'?(tid.type_id||tid.typeId||tid.id||tid.value):tid).replace(/^k4_/,'')||'1',page=pageNumber(pg),d=await api('video',{tid:id,pg:String(page),limit:'18'});return Object.assign({list:getList(d).filter(x=>x&&typeof x==='object').map(vodItem)},pageMeta(d,page,18,1))}
-async function searchContent(wd,quick,pg){const page=pageNumber(pg),d=await api('search',{text:txt(wd),pg:String(page)}),list=getList(d).filter(x=>x&&typeof x==='object').map(vodItem);
+async function homeVideoContent(){const d=await api('video',{tid:'1',pg:'1',limit:'30'});return Object.assign({list:validVodItems(d)},pageMeta(d,1,30,1))}
+async function categoryContent(tid,pg){const id=txt(tid&&typeof tid==='object'?(tid.type_id||tid.typeId||tid.id||tid.value):tid).replace(/^k4_/,'')||'1',page=pageNumber(pg),d=await api('video',{tid:id,pg:String(page),limit:'18'});return Object.assign({list:validVodItems(d)},pageMeta(d,page,18,1))}
+async function searchContent(wd,quick,pg){const page=pageNumber(pg),d=await api('search',{text:txt(wd),pg:String(page)}),list=validVodItems(d);
  if(typeof globalThis.GL_PAN_SEARCH_LIST==='function'){try{const extra=await globalThis.GL_PAN_SEARCH_LIST(txt(wd),{page,limit:18}),rows=Array.isArray(extra)?extra:(extra&&Array.isArray(extra.list)?extra.list:(extra&&Array.isArray(extra.results)?extra.results:[]));list.push(...rows.filter(x=>x&&(x.vod_id||x.id)).map(x=>({vod_id:'pan:'+txt(x.vod_id||x.id),vod_name:txt(x.vod_name||x.name||x.title),vod_pic:txt(x.vod_pic||x.pic||x.cover),vod_remarks:txt(x.vod_remarks||x.remarks||x.year)})));}catch(_){}}
  const seen=new Set(),merged=list.filter(x=>{const k=(x.vod_name+'|'+x.vod_id).toLowerCase();if(seen.has(k))return false;seen.add(k);return true});
  return Object.assign({list:merged},pageMeta(d,page,18,1))}

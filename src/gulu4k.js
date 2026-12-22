@@ -177,7 +177,7 @@ async function panSharePlay(share){
 const YD_BASE='https://share-kd-njs.yun.139.com/yun-share';
 const YD_KEY=new TextEncoder().encode('PVGDwmcvfs1uV3d1');
 const YD_HEADERS={'User-Agent':'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0','Accept':'application/json, text/plain, */*','Content-Type':'application/json;charset=UTF-8','X-Deviceinfo':'||9|12.27.0|firefox|140.0|12b780037221ab547c682223327dc9cd||linux unknow|1920X526|zh-CN|||','hcy-cool-flag':'1','CMS-DEVICE':'default','x-m4c-caller':'PC','X-Yun-Api-Version':'v1','Origin':'https://yun.139.com','Referer':'https://yun.139.com/'};
-function yidongShare(raw){const m=txt(raw).match(/yun\.139\.com\/shareweb\/#?\/?w?\/?i\/([A-Za-z0-9]+)/i);return m?{kind:'139',id:m[1],pwd:(txt(raw).match(/[?&]pwd=([A-Za-z0-9]+)/i)||[])[1]||''}:null;}
+function yidongShare(raw){const m=txt(raw).match(/yun\.139\.com\/shareweb\/#?\/?w?\/?i\/([A-Za-z0-9]+)/i);return m?{kind:'139',id:m[1],pwd:(txt(raw).match(/[?&](?:pwd|passwd|password)=([A-Za-z0-9]+)/i)||[])[1]||''}:null;}
 function b64bytes(bytes){let bin='';for(let i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);return btoa(bin);}
 function unb64bytes(v){const bin=atob(v),out=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);return out;}
 async function ydCrypt(data,encrypt){
@@ -195,8 +195,10 @@ async function ydPost(path,payload){
  if(r.status<200||r.status>=300)throw new Error('139接口HTTP '+r.status);
  let result;try{result=await ydCrypt(unb64bytes(txt(r.text)),false)}catch(e){throw new Error('139接口响应解密失败：'+txt(e&&e.message||e))}
  if(!result||typeof result!=='object')throw new Error('139接口返回格式异常');
+ if(result.resultCode!=null&&String(result.resultCode)!=='0')throw new Error(txt(result.resultDesc||result.message||result.resultMsg||'139接口拒绝请求：'+result.resultCode));
  return result;
 }
+function resolveRelativeUrl(base,path){const p=txt(path);if(/^https?:\/\//i.test(p))return p;const m=txt(base).match(/^(https?:\/\/[^/]+)/i);if(!m)return p;const origin=m[1];if(p.startsWith('/'))return origin+p;const clean=txt(base).split('?')[0],dir=clean.slice(0,clean.lastIndexOf('/')+1);return dir+p;}
 async function ydPlay(share){
  const listPath='/richlifeApp/devapp/IOutLink/getOutLinkInfoV6',contentPath='/richlifeApp/devapp/IOutLink/getContentInfoFromOutLink';
  const queue=[''],seen=new Set(),files=[];
@@ -222,7 +224,7 @@ async function ydPlay(share){
  if(/\.m3u8(?:$|\?)/i.test(url)){
   try{const m=await http(url,{headers:{'User-Agent':YD_HEADERS['User-Agent'],Referer:YD_HEADERS.Referer},timeout:12000});
    const lines=m.text.split(/\r?\n/).map(x=>x.trim()).filter(Boolean);let area=-1;
-   for(let n=0;n<lines.length;n++)if(lines[n].startsWith('#EXT-X-STREAM-INF')){const z=lines[n].match(/RESOLUTION=(\d+)x(\d+)/),a=z?Number(z[1])*Number(z[2]):0;if(lines[n+1]&&!lines[n+1].startsWith('#')&&a>area){area=a;best=new URL(lines[n+1],url).href;if(!lines[n+1].includes('?')&&url.includes('?'))best+='?'+url.split('?')[1];}}
+   for(let n=0;n<lines.length;n++)if(lines[n].startsWith('#EXT-X-STREAM-INF')){const z=lines[n].match(/RESOLUTION=(\d+)x(\d+)/),a=z?Number(z[1])*Number(z[2]):0;if(lines[n+1]&&!lines[n+1].startsWith('#')&&a>area){area=a;best=resolveRelativeUrl(url,lines[n+1]);if(!lines[n+1].includes('?')&&url.includes('?'))best+='?'+url.split('?')[1];}}
   }catch(_){}
  }
  return {parse:0,url:best,header:{'User-Agent':YD_HEADERS['User-Agent'],Referer:YD_HEADERS.Referer}};

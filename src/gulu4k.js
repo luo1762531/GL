@@ -12,7 +12,7 @@ const PLAY_HEADERS={'User-Agent':'Mozilla/5.0 (Linux; Android 12) AppleWebKit/53
 let classCache={at:0,value:[]}, playCache=new Map(), detailCache=new Map();
 const enc=v=>encodeURIComponent(String(v==null?'':v));
 const txt=v=>String(v==null?'':v).trim();
-const parseJson=v=>{try{return typeof v==='string'?JSON.parse(v):v}catch(_){return null}};
+const parseJson=v=>{try{return typeof v==='string'?JSON.parse(v.replace(/^\uFEFF/, '').replace(/^\s*\)\]\}',?\s*/,'')):v}catch(_){return null}};
 const unwrap=o=>{let x=o;for(let i=0;i<12&&x&&typeof x==='object'&&!Array.isArray(x);i++){if(x.data&&typeof x.data==='object')x=x.data;else if(x.result&&typeof x.result==='object')x=x.result;else if(x.response&&typeof x.response==='object')x=x.response;else break;}return x;};
 const getList=o=>{const roots=[o,unwrap(o),o&&o.data,o&&o.result,o&&o.response,o&&o.data&&o.data.data,o&&o.result&&o.result.data];for(const x of roots){if(Array.isArray(x))return x;if(x&&typeof x==='object'){for(const k of ['list','vod_list','videos','items','rows','data_list','vodList','result_list','type_list','class','category_list'])if(Array.isArray(x[k]))return x[k];}}return [];};
 const pageMeta=(d,page,limit,fallback)=>{const roots=[d,unwrap(d),d&&d.data,d&&d.pagination,d&&d.page,d&&d.data&&d.data.pagination,d&&d.data&&d.data.page_info,d&&d.data&&d.data.page,d&&d.data&&d.data.data,d&&d.data&&d.data.pageInfo,d&&d.data&&d.data.pagination_info];let x={};for(const r of roots)if(r&&typeof r==='object'&&!Array.isArray(r))x=Object.assign(x,r);const total=parseInt(x.total||x.total_count||x.count||x.totalHits||x.total_hits||x.recordcount,10)||0,pages=parseInt(x.pagecount||x.page_count||x.last_page||x.total_pages||x.totalPages||x.totalPage||x.total_page||x.totalpage,10)||0;return {page:parseInt(x.page||x.current_page,10)||page,pagecount:pages||(total?Math.max(1,Math.ceil(total/limit)):(fallback||1)),limit:parseInt(x.limit||x.page_size||x.per_page||x.pageSize,10)||limit,total};};
@@ -23,12 +23,12 @@ async function http(url,options){
  if(typeof globalThis.req==='function'){
   const r=await globalThis.req(url,{method:options.method||'GET',headers,body:options.body,timeout});
   const b=r&&(r.content!=null?r.content:r.body!=null?r.body:r.responseText!=null?r.responseText:r.data);
-  return {status:Number(r&&(r.statusCode||r.status_code||r.status_code||r.status)||200),text:typeof b==='string'?b:JSON.stringify(b==null?'':b),json:()=>parseJson(b)};
+  return {status:Number(r&&(r.statusCode||r.status_code||r.status)||200),text:typeof b==='string'?b:JSON.stringify(b==null?'':b),json:()=>parseJson(b)};
  }
  if(typeof globalThis.request==='function'){
   const r=await globalThis.request(url,{method:options.method||'GET',headers,body:options.body,timeout});
   const b=r&&(r.content!=null?r.content:r.body!=null?r.body:r.responseText!=null?r.responseText:r.data);
-  return {status:Number(r&&(r.statusCode||r.status)||200),text:typeof b==='string'?b:JSON.stringify(b==null?'':b),json:()=>parseJson(b)};
+  return {status:Number(r&&(r.statusCode||r.status_code||r.status)||200),text:typeof b==='string'?b:JSON.stringify(b==null?'':b),json:()=>parseJson(b)};
  }
  if(typeof fetch==='function'){
   const ctl=typeof AbortController!=='undefined'?new AbortController():null;
@@ -43,7 +43,7 @@ async function api(path,params){
  for(const host of CMS_HOSTS){try{
   const r=await http(host+'/api.php/app/'+path+(q?'?'+q:''),{headers:API_HEADERS,timeout:12000});
   if(r.status!==200)continue; const d=r.json();
-  if(!d||typeof d!=='object'||Array.isArray(d))continue;
+  if(typeof d==='string')d=parseJson(d);if(!d||typeof d!=='object'||Array.isArray(d))continue;
   if(d.code!=null&&!['1','200'].includes(String(d.code)))continue; return d;
  }catch(_){}}
  return {};
@@ -59,22 +59,22 @@ async function classes(){
 }
 function vodItem(it){const id=txt(it.vod_id||it.vodId||it.id||it.video_id||it.videoId);return Object.assign({},it,{vod_id:id.startsWith(PREFIX)?id:PREFIX+id,vod_name:txt(it.vod_name||it.vodName||it.name||it.title),vod_pic:txt(it.vod_pic||it.vodPic||it.pic||it.cover||it.poster),vod_remarks:txt(it.vod_remarks||it.vodRemarks||it.remarks||it.year||it.state)})}
 const pageNumber=v=>{const n=parseInt(v,10);return Number.isFinite(n)&&n>0?n:1};
-function hostOf(url){const m=txt(url).match(/^https?:\/\/([^/?#]+)/i);return m?m[1].replace(/:\d+$/,'').toLowerCase():''}
+function hostOf(url){const m=txt(url).match(/^https?:\/\/([^/?#]+)/i);return m?m[1].replace(/:\d+$/,'').replace(/^.*@/,'').toLowerCase():''}
 function is4k(url){const h=hostOf(url);return /^(?:ym4kjx|hd4kjx|sd4kjx|mm4kjx|mv4kjx|vk4kjx)\.lyyyt(?:v|w)\.cn$/.test(h)||/(?:^|\.)(?:cmecloud\.cn|pan\.wo\.cn|telecomjs\.com|189\.cn|yuntong\.pan|wo\.cn)$/.test(h)}
 function b64(s){if(typeof atob==='function')return Uint8Array.from(atob(s),c=>c.charCodeAt(0));if(typeof Buffer!=='undefined')return new Uint8Array(Buffer.from(s,'base64'));const abc='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/',v=String(s).replace(/[^A-Za-z0-9+/]/g,''),out=[];let bits=0,buf=0;for(const c of v){const n=abc.indexOf(c);if(n<0)continue;buf=(buf<<6)|n;bits+=6;if(bits>=8){bits-=8;out.push((buf>>bits)&255)}}return Uint8Array.from(out)}
 async function decodeResolve(body){
  let s=txt(body);if(!s)return '';
- if(s[0]==='{'){const o=parseJson(s);s=txt(o&&(o.url||o.playUrl||o.play_url||o.data&&(o.data.url||o.data.playUrl||o.data.play_url)||o.result&&(o.result.url||o.result.playUrl||o.result.play_url)||o.response&&(o.response.url||o.response.playUrl||o.response.play_url)))}
+ if(s[0]==='{'||s[0]==='"'){const o=parseJson(s);s=txt(typeof o==='string'?o:o&&(o.url||o.playUrl||o.play_url||o.data&&(o.data.url||o.data.playUrl||o.data.play_url)||o.result&&(o.result.url||o.result.playUrl||o.result.play_url)||o.response&&(o.response.url||o.response.playUrl||o.response.play_url)))}
  if(!/^https?:\/\//i.test(s))return '';
  const pre='https://baidu.con/';if(!s.startsWith(pre))return s;
  const rest=s.slice(pre.length);if(rest.length<=16)return '';if(typeof globalThis.GL_AES_CBC_DECRYPT==='function'){try{const decoded=txt(await globalThis.GL_AES_CBC_DECRYPT(rest.slice(0,16),rest.slice(16)));return /^https?:\/\//i.test(decoded)?decoded:''}catch(_){return ''}}if(!globalThis.crypto||!globalThis.crypto.subtle)return '';
  try{
-  const key=new TextEncoder().encode(rest.slice(0,16));
+  const key=typeof TextEncoder!=='undefined'?new TextEncoder().encode(rest.slice(0,16)):Uint8Array.from(unescape(encodeURIComponent(rest.slice(0,16))),c=>c.charCodeAt(0));
   let encoded=rest.slice(16).replace(/\s/g,'').replace(/-/g,'+').replace(/_/g,'/');encoded+='='.repeat((4-encoded.length%4)%4);const cipher=b64(encoded);
-  const k=await globalThis.globalThis.crypto.subtle.importKey('raw',key,{name:'AES-CBC'},false,['decrypt']);
-  const plain=await crypto.subtle.decrypt({name:'AES-CBC',iv:key},k,cipher);
+  const k=await globalThis.crypto.subtle.importKey('raw',key,{name:'AES-CBC'},false,['decrypt']);
+  const plain=await globalThis.crypto.subtle.decrypt({name:'AES-CBC',iv:key},k,cipher);
   // WebCrypto AES-CBC removes PKCS#7 padding automatically.
-  const result=new TextDecoder().decode(new Uint8Array(plain)).trim();
+  const bytes=new Uint8Array(plain);let result='';if(typeof TextDecoder!=='undefined')result=new TextDecoder().decode(bytes).trim();else{let bin='';for(const b of bytes)bin+='%'+('0'+b.toString(16)).slice(-2);try{result=decodeURIComponent(bin).trim()}catch(_){}}
   return /^https?:\/\//i.test(result)?result:'';
  }catch(_){return ''}
 }

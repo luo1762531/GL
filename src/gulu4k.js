@@ -84,11 +84,47 @@ async function resolve4k(raw){
  }return '';
 }
 async function meta(vid){
- const d=await api('video_detail',{id:txt(vid)}),root=unwrap(d),item=d&&(root.vod||root.video||root.detail||root);
+ const d=await api('video_detail',{id:txt(vid)}),root=unwrap(d),item=d&&(root.vod||root.video||root.detail||root.data&&root.data.vod||root);
  if(!item||typeof item!=='object')return {vod:null,groups:[]};
  const vod=Object.assign({},item);delete vod.vod_url_with_player;let sources=[];
- if(Array.isArray(item.vod_url_with_player))sources=item.vod_url_with_player.filter(p=>p&&(p.url||p.play_url||p.value)).map(p=>[txt(p.name||p.code||p.from),String(p.url||p.play_url||p.value)]);
- if(!sources.length){const fs=txt(vod.vod_play_from).split('$$$'),gs=txt(vod.vod_play_url).split('$$$');sources=gs.map((g,i)=>[fs[i]||('线路'+(i+1)),g])}
+ if(Array.isArray(item.vod_url_with_player))sources=item.vod_url_with_player.filter(p=>p&&(p.url||p.play_url||p.playUrl||p.value)).map(p=>[txt(p.name||p.code||p.from||p.flag),String(p.url||p.play_url||p.playUrl||p.value)]);else if(item.vod_url_with_player&&typeof item.vod_url_with_player==='object')sources=Object.entries(item.vod_url_with_player).map(([k,v])=>[k,typeof v==='string'?v:(v&&(v.url||v.play_url||v.playUrl)||'')]);
+ if(!sources.length){const fs=txt(vod.vod_play_from||vod.play_from||vod.from).split('$
+ const groups=[];
+ for(const [label,group] of sources){const pairs=(Array.isArray(group)?group:txt(group).split(/[#\r\n]+/)).map(txt).filter(p=>p.includes('
+  for(const p of pairs){const i=p.indexOf('$'),name=p.slice(0,i).trim(),url=p.slice(i+1).trim();if(url&&is4k(url))eps.push(name+'$'+PREFIX+url)}
+  if(!eps.length||(pairs.length>1&&eps.length===1))continue;
+  let name=label.replace(/[$#]/g,' ').trim()||'高码云';if(!/4k/i.test(name))name='4K·'+name;
+  groups.push({name,episodes:uniqueEpisodes(eps)});if(groups.length>=4)break;
+ }
+ return {vod,groups};
+}
+)),eps=[];
+  for(const p of pairs){const i=p.indexOf('$'),name=p.slice(0,i).trim(),url=p.slice(i+1).trim();if(url&&is4k(url))eps.push(name+'$'+PREFIX+url)}
+  if(!eps.length||(pairs.length>1&&eps.length===1))continue;
+  let name=label.replace(/[$#]/g,' ').trim()||'高码云';if(!/4k/i.test(name))name='4K·'+name;
+  groups.push({name,episodes:uniqueEpisodes(eps)});if(groups.length>=4)break;
+ }
+ return {vod,groups};
+}
+),raw=vod.vod_play_url||vod.play_url||vod.urls||'',gs=Array.isArray(raw)?raw.map(x=>typeof x==='string'?x:txt(x&&(x.url||x.play_url||x.value))):txt(raw).split('$
+ const groups=[];
+ for(const [label,group] of sources){const pairs=(Array.isArray(group)?group:txt(group).split(/[#\r\n]+/)).map(txt).filter(p=>p.includes('
+  for(const p of pairs){const i=p.indexOf('$'),name=p.slice(0,i).trim(),url=p.slice(i+1).trim();if(url&&is4k(url))eps.push(name+'$'+PREFIX+url)}
+  if(!eps.length||(pairs.length>1&&eps.length===1))continue;
+  let name=label.replace(/[$#]/g,' ').trim()||'高码云';if(!/4k/i.test(name))name='4K·'+name;
+  groups.push({name,episodes:uniqueEpisodes(eps)});if(groups.length>=4)break;
+ }
+ return {vod,groups};
+}
+)),eps=[];
+  for(const p of pairs){const i=p.indexOf('$'),name=p.slice(0,i).trim(),url=p.slice(i+1).trim();if(url&&is4k(url))eps.push(name+'$'+PREFIX+url)}
+  if(!eps.length||(pairs.length>1&&eps.length===1))continue;
+  let name=label.replace(/[$#]/g,' ').trim()||'高码云';if(!/4k/i.test(name))name='4K·'+name;
+  groups.push({name,episodes:uniqueEpisodes(eps)});if(groups.length>=4)break;
+ }
+ return {vod,groups};
+}
+);sources=gs.map((g,i)=>[fs[i]||('线路'+(i+1)),g])}
  const groups=[];
  for(const [label,group] of sources){const pairs=(Array.isArray(group)?group:txt(group).split(/[#\r\n]+/)).map(txt).filter(p=>p.includes('
   for(const p of pairs){const i=p.indexOf('$'),name=p.slice(0,i).trim(),url=p.slice(i+1).trim();if(url&&is4k(url))eps.push(name+'$'+PREFIX+url)}
@@ -112,7 +148,39 @@ async function detail(id){
  const m=await meta(raw);if(!m.vod)return {list:[]};
  const v=Object.assign({},m.vod);let groups=m.groups.slice();
  if(typeof globalThis.GL_PAN_SEARCH==='function'){
-  try{const extra=await globalThis.GL_PAN_SEARCH(txt(v.vod_name),{limit:3,budget:4500});if(Array.isArray(extra))groups=groups.concat(extra.filter(g=>g&&g.name&&Array.isArray(g.episodes)).map(g=>({name:txt(g.name),episodes:g.episodes.map(txt).filter(e=>e.includes('$')&&!e.endsWith('$none'))})));}catch(_){}
+  try{const extra=await globalThis.GL_PAN_SEARCH(txt(v.vod_name),{limit:3,budget:4500}),rows=Array.isArray(extra)?extra:(extra&&Array.isArray(extra.groups)?extra.groups:[]);groups=groups.concat(rows.filter(g=>g).map(g=>({name:txt(g.name||g.label||g.source||'网盘线路'),episodes:(Array.isArray(g.episodes)?g.episodes:Array.isArray(g.eps)?g.eps:[]).map(e=>typeof e==='string'?txt(e):txt(e&&e.name||'播放')+'
+ groups=uniqueGroups(groups);
+ v.vod_play_from=groups.map(g=>g.name).join('$$$');
+ v.vod_play_url=groups.map(g=>g.episodes.join('#')).join('$$$');
+ if(!groups.length)v.vod_content=(txt(v.vod_content)+'\\n⚠ 当前片源没有筛选出可用播放线路；分类结果不代表已有可播放地址。').trim();
+ detailCache.set(raw,{at:Date.now(),vod:v});if(detailCache.size>80)detailCache.delete(detailCache.keys().next().value);
+ return {list:[v]};
+}
++txt(e&&(e.url||e.play_url||e.link))).filter(e=>e.includes('
+ groups=uniqueGroups(groups);
+ v.vod_play_from=groups.map(g=>g.name).join('$$$');
+ v.vod_play_url=groups.map(g=>g.episodes.join('#')).join('$$$');
+ if(!groups.length)v.vod_content=(txt(v.vod_content)+'\\n⚠ 当前片源没有筛选出可用播放线路；分类结果不代表已有可播放地址。').trim();
+ detailCache.set(raw,{at:Date.now(),vod:v});if(detailCache.size>80)detailCache.delete(detailCache.keys().next().value);
+ return {list:[v]};
+}
+)&&!/\$none$/i.test(e)&&/^https?:\/\//i.test(e.split('
+ groups=uniqueGroups(groups);
+ v.vod_play_from=groups.map(g=>g.name).join('$$$');
+ v.vod_play_url=groups.map(g=>g.episodes.join('#')).join('$$$');
+ if(!groups.length)v.vod_content=(txt(v.vod_content)+'\\n⚠ 当前片源没有筛选出可用播放线路；分类结果不代表已有可播放地址。').trim();
+ detailCache.set(raw,{at:Date.now(),vod:v});if(detailCache.size>80)detailCache.delete(detailCache.keys().next().value);
+ return {list:[v]};
+}
+).slice(1).join('
+ groups=uniqueGroups(groups);
+ v.vod_play_from=groups.map(g=>g.name).join('$$$');
+ v.vod_play_url=groups.map(g=>g.episodes.join('#')).join('$$$');
+ if(!groups.length)v.vod_content=(txt(v.vod_content)+'\\n⚠ 当前片源没有筛选出可用播放线路；分类结果不代表已有可播放地址。').trim();
+ detailCache.set(raw,{at:Date.now(),vod:v});if(detailCache.size>80)detailCache.delete(detailCache.keys().next().value);
+ return {list:[v]};
+}
+)))})));}catch(_){}
  }
  groups=uniqueGroups(groups);
  v.vod_play_from=groups.map(g=>g.name).join('$$$');
@@ -134,8 +202,8 @@ async function homeContent(){return {class:await classes(),filters:{}}}
 async function homeVideoContent(){const d=await api('video',{tid:'1',pg:'1',limit:'30'});return Object.assign({list:getList(d).filter(x=>x&&typeof x==='object').map(vodItem)},pageMeta(d,1,30,1))}
 async function categoryContent(tid,pg){const id=txt(tid).replace(/^k4_/,'')||'1',page=pageNumber(pg),d=await api('video',{tid:id,pg:String(page),limit:'18'});return Object.assign({list:getList(d).filter(x=>x&&typeof x==='object').map(vodItem)},pageMeta(d,page,18,1))}
 async function searchContent(wd,quick,pg){const page=pageNumber(pg),d=await api('search',{text:txt(wd),pg:String(page)}),list=getList(d).filter(x=>x&&typeof x==='object').map(vodItem);
- if(typeof globalThis.GL_PAN_SEARCH_LIST==='function'){try{const extra=await globalThis.GL_PAN_SEARCH_LIST(txt(wd),{page,limit:18});if(Array.isArray(extra))list.push(...extra.filter(x=>x&&x.vod_id).map(x=>({vod_id:'pan:'+txt(x.vod_id),vod_name:txt(x.vod_name),vod_pic:txt(x.vod_pic),vod_remarks:txt(x.vod_remarks)})));}catch(_){}}
- const seen=new Set(),merged=list.filter(x=>{const k=(x.vod_name+'|'+x.vod_id).toLowerCase();if(seen.has(k))return false;seen.add(k);return true});
+ if(typeof globalThis.GL_PAN_SEARCH_LIST==='function'){try{const extra=await globalThis.GL_PAN_SEARCH_LIST(txt(wd),{page,limit:18}),rows=Array.isArray(extra)?extra:(extra&&Array.isArray(extra.list)?extra.list:[]);list.push(...rows.filter(x=>x&&(x.vod_id||x.id)).map(x=>({vod_id:'pan:'+txt(x.vod_id||x.id),vod_name:txt(x.vod_name||x.name||x.title),vod_pic:txt(x.vod_pic||x.pic||x.cover),vod_remarks:txt(x.vod_remarks||x.remarks||x.year)})));}catch(_){}}
+ const seen=new Set(),merged=list.filter(x=>{const k=(txt(x.vod_name).replace(/[^\w\u4e00-\u9fa5]/g,'').toLowerCase()+'|'+txt(x.vod_id).toLowerCase());if(seen.has(k))return false;seen.add(k);return true});
  return Object.assign({list:merged},pageMeta(d,page,18,1))}
 async function init(ext){classCache={at:0,value:[]};playCache.clear();detailCache.clear()}
 async function home(filter){return homeContent(filter)}

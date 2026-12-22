@@ -251,10 +251,76 @@ async function fjPlay(share,file){
  if([301,302,303,307,308].includes(r.status)&&/^https?:\/\//i.test(location))return {parse:0,url:location,header:{'User-Agent':FJ_UA}};
  throw new Error('小飞机没有返回302播放直链（可能分享失效、接口风控或运行环境不支持手动重定向）');
 }
+
+const LZ_BOX=[6,28,34,31,33,18,30,23,9,8,19,38,17,24,0,5,32,21,10,22,25,14,15,3,16,27,13,35,2,29,11,26,4,36,1,39,37,7,20,12],LZ_MASK='3000176000856006061501533003690027800375';
+const LZ_UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.39 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.39';
+const lzCookies=new Map();
+function lanzouShare(raw){const m=txt(raw).match(/^(https?:\/\/([a-z0-9.-]*lanzou[a-z]*\.(?:com|net|org|cn)))\/([^/?#\s]+)/i);return m?{kind:'lanzou',host:m[1],id:m[3],pwd:(txt(raw).match(/[?&]pwd=([A-Za-z0-9]+)/i)||[])[1]||''}:null;}
+function lzCookie(host){return lzCookies.get(hostOf(host))||'';}
+function lzSetCookie(host,value){if(value)lzCookies.set(hostOf(host),'acw_sc__v2='+value);}
+function lzAcw(arg){const box=new Array(arg.length).fill('\0');for(let i=0;i<LZ_BOX.length;i++){const j=LZ_BOX[i];if(j<box.length)box[j]=arg.charCodeAt(i)||0;}let out='';for(let i=0;i<Math.min(box.length,LZ_MASK.length)-1;i+=2){const a=parseInt(String.fromCharCode(box[i],box[i+1]),16),b=parseInt(LZ_MASK.slice(i,i+2),16);if(!Number.isFinite(a)||!Number.isFinite(b))break;out+=((a^b).toString(16).padStart(2,'0'));}return out;}
+function lzHeaderValue(headers,name){if(!headers)return '';if(typeof headers.get==='function')return headers.get(name)||'';return headers[name]||headers[name.toLowerCase()]||'';}
+async function lzRequest(url,options){
+ const opt=options||{},host=hostOf(url),headers=Object.assign({'User-Agent':LZ_UA,'Accept':'text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8','Accept-Language':'zh-CN,zh;q=0.9,en;q=0.8','Sec-Fetch-Dest':'document','Sec-Fetch-Mode':'navigate','Sec-Fetch-Site':'same-origin','Upgrade-Insecure-Requests':'1'},opt.headers||{});
+ const ck=lzCookie(url);if(ck&&!headers.Cookie&&!headers.cookie)headers.Cookie=ck;
+ const r=await http(url,{method:opt.method||'GET',headers,body:opt.body,timeout:20000,redirect:opt.redirect||'follow'});
+ const set=lzHeaderValue(r.headers,'set-cookie');if(set){const m=set.match(/acw_sc__v2=([^;]+)/);if(m)lzSetCookie(url,m[1]);}
+ return r;
+}
+async function lzGetHtml(url,referer){
+ let r=await lzRequest(url,{headers:referer?{Referer:referer}:{}}),t=r.text;
+ for(let i=0;i<8;i++){const m=t.match(/arg1='([0-9A-Z]+)'/);if(!m)break;lzSetCookie(url,lzAcw(m[1]));r=await lzRequest(url,{headers:referer?{Referer:referer}:{}});t=r.text;}
+ return {status:r.status,text:t,headers:r.headers};
+}
+function lzFirst(text,pattern){const m=text.match(pattern);return m?m[1]:'';}
+async function lzList(share){
+ const page=await lzGetHtml(share.host+'/'+share.id,share.host+'/'),t=page.text;
+ if(/取消分享|来晚啦/.test(t))throw new Error('蓝奏分享已失效');
+ if(/filemoreajax\.php|pwdload|passwddiv/.test(t)){
+  const vars={};for(const m of t.matchAll(/var\s+(\w+)\s*=\s*'([^']*)'/g))vars[m[1]]=m[2];
+  const fid=lzFirst(t,/file=(\d+)/),uid=lzFirst(t,/'uid'\s*:\s*'([^']*)'/),puid=lzFirst(t,/'puid'\s*:\s*'([^']*)'/),tv=lzFirst(t,/'t'\s*:\s*(\w+)/),kv=lzFirst(t,/'k'\s*:\s*(\w+)/);
+  if(!fid)throw new Error('蓝奏提取码页面结构无法识别');
+  if(!share.pwd)throw new Error('蓝奏分享需要提取码，请在分享链接中附带 ?pwd=提取码');
+  const data={lx:2,fid,uid,puid,pg:1,rep:0,t:vars[tv]||'',k:vars[kv]||'',up:1,ls:1,pwd:share.pwd};
+  const body=Object.keys(data).map(k=>enc(k)+'='+enc(data[k])).join('&');
+  const q=await lzRequest(share.host+'/filemoreajax.php?file='+enc(fid),{method:'POST',body,headers:{'Referer':share.host+'/'+share.id,'Origin':share.host,'X-Requested-With':'XMLHttpRequest','Content-Type':'application/x-www-form-urlencoded','Accept':'application/json, text/javascript, */*; q=0.01'}});
+  const j=q.json();if(!j||!['1','6'].includes(String(j.zt)))throw new Error(String(j&&j.zt)==='3'?'蓝奏提取码错误':'蓝奏文件列表获取失败：'+txt(j&&j.info));
+  const f=(j.text||[]).find(x=>/\.(mp4|mkv|m4v|mov|ts|m3u8)$/i.test(txt(x.name_all)))||(j.text||[])[0];if(!f)throw new Error('蓝奏分享目录没有文件');return {fid:txt(f.id),name:txt(f.name_all)};
+ }
+ const iframe=lzFirst(t,/<iframe[^>]*src="([^"]+)"/i);if(iframe)return {fid:share.id,name:lzFirst(t,/<title>(.*?)<\/title>/i)||share.id};
+ throw new Error('蓝奏分享页面结构无法识别');
+}
+async function lzPlay(share,file){
+ const filePage=await lzGetHtml(share.host+'/'+file.fid,share.host+'/'+share.id),src=lzFirst(filePage.text,/<iframe[^>]*src="([^"]+)"/i);
+ if(!src)throw new Error('蓝奏文件页没有iframe');
+ const iframeUrl=/^https?:\/\//i.test(src)?src:share.host+(src.startsWith('/')?'':'/')+src;
+ const iframe=await lzGetHtml(iframeUrl,share.host+'/'+file.fid),t=iframe.text;
+ const ajaxdata=lzFirst(t,/var\s+ajaxdata\s*=\s*'([^']*)'/),sign=lzFirst(t,/var\s+wp_sign\s*=\s*'([^']*)'/),kd=lzFirst(t,/var\s+kdns\s*=\s*(\d+)/)||'0';
+ let domains=[lzFirst(t,/var\s+domain1\s*=\s*'([^']*)'/),lzFirst(t,/var\s+domain2\s*=\s*'([^']*)'/)].filter(Boolean);
+ if(!domains.length){const p=lzFirst(t,/url\s*:\s*'(\/ajaxfiles\.php\?file=\d+)'/);if(p)domains=[share.host+p];}
+ if(!ajaxdata||!sign||!domains.length)throw new Error('蓝奏iframe缺少下载签名参数');
+ for(const endpoint of domains){
+  const data={action:'downprocess',websignkey:ajaxdata,signs:ajaxdata,sign,websign:'',kd,ves:1},body=Object.keys(data).map(k=>enc(k)+'='+enc(data[k])).join('&');
+  const resp=await lzRequest(endpoint,{method:'POST',body,headers:{'Referer':share.host+'/'+file.fid,'Origin':share.host,'X-Requested-With':'XMLHttpRequest','Content-Type':'application/x-www-form-urlencoded','Accept':'application/json, text/javascript, */*; q=0.01'}});
+  const j=resp.json();if(!j||String(j.zt)!=='1'||!j.dom||!j.url)continue;
+  const dl=String(j.dom).replace(/\/$/,'')+'/file/'+String(j.url).replace(/^\//,'');
+  let d=await lzRequest(dl,{headers:{'Referer':share.host+'/'+file.fid,'Accept-Language':'zh-CN,zh;q=0.9,en;q=0.8'},redirect:'manual'});
+  for(let n=0;n<8;n++){const challenge=d.text.match(/arg1='([0-9A-Z]+)'/);if(!challenge)break;lzSetCookie(dl,lzAcw(challenge[1]));d=await lzRequest(dl,{headers:{'Referer':share.host+'/'+file.fid},redirect:'manual'});}
+  const location=lzHeaderValue(d.headers,'location');if([301,302,303,307,308].includes(d.status)&&/^https?:\/\//i.test(location))return {parse:0,url:location,header:{'User-Agent':LZ_UA}};
+  if(/down_r/.test(d.text)&&/ajax\.php/.test(d.text)){
+   const f=lzFirst(d.text,/'file'\s*:\s*'([^']+)'/),sg=lzFirst(d.text,/'sign'\s*:\s*'([^']+)'/),el=lzFirst(d.text,/down_r\((\d+)\)/)||'2';
+   if(f&&sg){const au=dl.split('?')[0].replace(/\/$/,'')+'/ajax.php',bd={file:f,el,sign:sg},bb=Object.keys(bd).map(k=>enc(k)+'='+enc(bd[k])).join('&'),v=await lzRequest(au,{method:'POST',body:bb,headers:{'Referer':dl,'X-Requested-With':'XMLHttpRequest','Content-Type':'application/x-www-form-urlencoded'}}),x=v.json();if(x&&String(x.zt)==='1'&&x.url)return {parse:0,url:x.url,header:{'User-Agent':LZ_UA}};}
+  }
+  if(d.json()&&d.json().url)return {parse:0,url:d.json().url,header:{'User-Agent':LZ_UA}};
+ }
+ throw new Error('蓝奏直链获取失败：挑战验证未通过或运行环境不支持读取重定向响应头');
+}
+
 async function play(id){
  let raw=txt(id);if(raw.startsWith(PREFIX))raw=raw.slice(PREFIX.length);
  if(!/^https?:\/\//i.test(raw))return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'播放地址为空或格式不正确'};
  const hit=playCache.get(raw);if(hit&&Date.now()-hit.at<300000)return {parse:0,url:hit.url,header:Object.assign({},hit.header||PLAY_HEADERS)};
+ const lz=lanzouShare(raw);if(lz){try{const file=await lzList(lz),result=await lzPlay(lz,file);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return result}catch(e){return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'蓝奏云解析失败：'+txt(e&&e.message||e)}}}
  const fj=feijiShare(raw);if(fj){try{const files=await fjList(fj),file=files.find(x=>/\.(?:mp4|mkv|m4v|mov|ts|m3u8)$/i.test(x.name))||files[0],result=await fjPlay(fj,file);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return result}catch(e){return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'小飞机解析失败：'+txt(e&&e.message||e)}}}
  const yd=yidongShare(raw);if(yd){try{const result=await ydPlay(yd);playCache.set(raw,{at:Date.now(),url:result.url,header:result.header});return result}catch(e){return {parse:0,url:'',header:Object.assign({},PLAY_HEADERS),msg:'移动云盘解析失败：'+txt(e&&e.message||e)}}}
  const share=panShare(raw);

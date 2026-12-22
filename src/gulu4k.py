@@ -897,7 +897,8 @@ class LocalStreamProxy:
                 previous["stop"] = True
                 previous["cond"].notify_all()
 
-        def claim_task():            """必须在 cond 内调用；返回 (局部块号, 是否补拉)，无任务返回 None。"""
+        def claim_task():
+            """必须在 cond 内调用；返回 (局部块号, 是否补拉)，无任务返回 None。"""
             now = time.monotonic()
             while state["claim"] < nblocks and state["claim"] < state["next"] + prefetch:
                 idx = state["claim"]
@@ -1796,7 +1797,8 @@ class YidongDrive:
                          "||linux unknow|1920X526|zh-CN|||"),
         "hcy-cool-flag": "1", "CMS-DEVICE": "default", "x-m4c-caller": "PC",
         "X-Yun-Api-Version": "v1",
-        "Origin": "https://yun.139.com", "Referer": "https://yun.139.com/",    }
+        "Origin": "https://yun.139.com", "Referer": "https://yun.139.com/",
+    }
 
     def __init__(self):
         self._sess = requests.Session()
@@ -2695,7 +2697,8 @@ def aipan_detail(site, real_id):
     pans = {}
     for pl in (data.get("panLinks") or []):
         u = pl.get("url") or pl.get("link") or ""
-        if u:            for name, rx in PAN_RES:
+        if u:
+            for name, rx in PAN_RES:
                 if rx.search(u):
                     pans.setdefault(name, [])
                     if u not in pans[name]:
@@ -3594,7 +3597,8 @@ class PanSpider(Spider):
         if self.pan_only:
             res = {"class": self.UC_CLASSES}
             if filter:
-                rows = [r for r in self._maccms_filter_rows() if r["key"] != "cateId"]                res["filters"] = {c["type_id"]: rows for c in self.UC_CLASSES if c["type_id"] != "UC首页"}
+                rows = [r for r in self._maccms_filter_rows() if r["key"] != "cateId"]
+                res["filters"] = {c["type_id"]: rows for c in self.UC_CLASSES if c["type_id"] != "UC首页"}
             return res
         classes = []
         for s in SITES:
@@ -4494,6 +4498,7 @@ class Spider(PanSpider):
             except Exception:
                 continue
         return {}
+
     def _k4_classes(self):
         ts, cached = self._k4_cls_cache
         if cached and time.time() - ts < 21600:

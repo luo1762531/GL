@@ -205,7 +205,7 @@ async function ydPlay(share){
   queue.splice(0,queue.length,...next);
  }
  if(!files.length)throw new Error('139分享目录为空、提取码错误或分享已失效');
- const f=files.find(x=>/\.(?:mp4|m3u8|mkv|mov|ts|m4v)$/i.test(txt(x.coName||x.coSuffix)))||files[0];
+ const f=files.find(x=>/\.(?:mp4|m3u8|mkv|mov|ts|m4v|avi|mpd)$/i.test(txt(x.coName))||/^(?:mp4|m3u8|mkv|mov|ts|m4v|avi|mpd)$/i.test(txt(x.coSuffix)))||files[0];
  const info=await ydPost(contentPath,{getContentInfoFromOutLinkReq:{account:'',linkID:share.id,contentId:f.coID}});
  if(String(info.resultCode)!=='0')throw new Error(txt(info.resultDesc||info.message||'139文件详情请求失败'));
  const ci=(info.data||{}).contentInfo||{},url=txt(ci.presentHURL||ci.presentURL||ci.presentLURL);

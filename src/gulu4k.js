@@ -56,7 +56,7 @@ async function classes(){
  }
  classCache={at:Date.now(),value:out.length?out:[{type_id:'k4_1',type_name:'最新电影'}]};return classCache.value;
 }
-function vodItem(it){return {vod_id:PREFIX+txt(it.vod_id),vod_name:txt(it.vod_name),vod_pic:txt(it.vod_pic),vod_remarks:txt(it.vod_remarks)}}
+function vodItem(it){const id=txt(it.vod_id);return {vod_id:id.startsWith(PREFIX)?id:PREFIX+id,vod_name:txt(it.vod_name),vod_pic:txt(it.vod_pic),vod_remarks:txt(it.vod_remarks)}}
 const pageNumber=v=>{const n=parseInt(v,10);return Number.isFinite(n)&&n>0?n:1};
 function is4k(url){try{const h=new URL(url).hostname.toLowerCase();return /(?:^|\.)(?:ym4kjx|hd4kjx|sd4kjx|mm4kjx|mv4kjx|vk4kjx)\.lyyyt(?:v|w)\.cn$/.test(h)||/(?:cmecloud\.cn|pan\.wo\.cn|telecomjs\.com|189\.cn|yuntong\.pan|wo\.cn)$/.test(h)}catch(_){return false}}
 function b64(s){if(typeof atob==='function')return Uint8Array.from(atob(s),c=>c.charCodeAt(0));if(typeof Buffer!=='undefined')return new Uint8Array(Buffer.from(s,'base64'));throw Error('Base64 unsupported')}
@@ -68,7 +68,7 @@ async function decodeResolve(body){
  const rest=s.slice(pre.length);if(rest.length<=16||!globalThis.crypto||!crypto.subtle)return '';
  try{
   const key=new TextEncoder().encode(rest.slice(0,16));
-  const cipher=b64(rest.slice(16).replace(/\s/g,'').replace(/-/g,'+').replace(/_/g,'/'));
+  let encoded=rest.slice(16).replace(/\s/g,'').replace(/-/g,'+').replace(/_/g,'/');encoded+='='.repeat((4-encoded.length%4)%4);const cipher=b64(encoded);
   const k=await crypto.subtle.importKey('raw',key,{name:'AES-CBC'},false,['decrypt']);
   const plain=await crypto.subtle.decrypt({name:'AES-CBC',iv:key},k,cipher);
   // WebCrypto AES-CBC removes PKCS#7 padding automatically.
@@ -79,7 +79,7 @@ async function decodeResolve(body){
 async function resolve4k(raw){
  raw=txt(raw).replace(/(lyyyt(?:v|w)\.cn\/d\/file\/)[0-9a-f]{0,32}([0-9a-f]{32})(?=\/|$|\?)/i,'$1$2');
  for(const [hi,pid] of COMBOS){const url='http://'+PARSE_HOSTS[hi]+'/api/index?appid=10001&videoUrl='+enc(raw)+'&parsesId='+pid;
-  for(let n=0;n<2;n++){try{if(n)await new Promise(r=>setTimeout(r,300));const r=await http(url,{headers:API_HEADERS,timeout:25000});const got=await decodeResolve(r.text);if(got)return got}catch(_){}}
+  for(let n=0;n<2;n++){try{if(n)await new Promise(r=>setTimeout(r,300));const r=await http(url,{headers:API_HEADERS,timeout:25000});if(r.status!==200)continue;const got=await decodeResolve(r.text);if(got)return got}catch(_){}}
  }return '';
 }
 async function meta(vid){
